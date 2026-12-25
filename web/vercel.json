@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://skilled-corner-rest-lawsuit.trycloudflare.com/api/:path*"
+    },
+    {
+      "source": "/((?!api/|assets/|models/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
