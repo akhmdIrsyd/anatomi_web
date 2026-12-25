@@ -263,15 +263,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   const [showLabels, setShowLabels] = useState(showLabelsDefault);
   const [autoRotate, setAutoRotate] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
-  const [surroundingOpacity, setSurroundingOpacity] = useState(0.28);
+  const [surroundingOpacity, setSurroundingOpacity] = useState(0.25);
   const [localHoveredLandmarkId, setLocalHoveredLandmarkId] = useState<string | null>(null);
 
   // Sync opacity cleanly when user switches between Solid / Isolasi
   useEffect(() => {
     if (renderMode === 'isolate') {
-      setSurroundingOpacity(0.12);
+      setSurroundingOpacity(0.1);
     } else if (renderMode === 'normal') {
-      setSurroundingOpacity((prev) => (prev < 0.18 ? 0.28 : prev));
+      setSurroundingOpacity((prev) => (prev < 0.15 ? 0.25 : prev));
     }
   }, [renderMode]);
 
@@ -684,21 +684,21 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           </div>
         )}
 
-        {/* Surrounding Bone Opacity Slider (appears whenever a bone/region is highlighted!) */}
+        {/* Surrounding Bone Opacity Slider (0% = hide all other bones, 100% = full solid) */}
         {!onlyMeshKey && renderMode !== 'xray' && hasActiveFocus && (
-          <div className="flex items-center gap-2 rounded-xl border border-white/12 bg-botanical-950/75 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
-            <span className="text-[10px] font-medium text-white/75 sm:text-[11px]">
+          <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-botanical-950/80 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
+            <span className="text-[10px] font-medium text-white/80 sm:text-[11px]">
               Tulang lain
             </span>
             <input
               type="range"
-              min={0.05}
+              min={0}
               max={1}
               step={0.05}
               aria-label="Opasitas tulang sekitar"
               value={surroundingOpacity}
               onChange={(e) => setSurroundingOpacity(parseFloat(e.target.value))}
-              className="h-1 w-16 cursor-pointer appearance-none rounded-lg bg-white/25 accent-cyanGlow-400 sm:w-20"
+              className="h-1.5 w-20 cursor-pointer appearance-none rounded-lg bg-white/25 accent-cyanGlow-400 sm:w-24"
             />
             <span className="w-7 text-right text-[10px] font-semibold tabular-nums text-cyanGlow-400">
               {Math.round(surroundingOpacity * 100)}%

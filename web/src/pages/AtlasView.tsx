@@ -240,6 +240,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
   };
 
   const handleSelectBone = async (bone: EpitomeBone) => {
+    setHoveredRegionSlug(null);
     setShoulderMode(false);
     setActiveBone(bone);
     setSelectedRegionIdx(bone.r);
@@ -320,6 +321,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     tab: 'joints' | 'landmarks' = 'joints',
     landmark?: ShoulderLandmark
   ) => {
+    setHoveredRegionSlug(null);
     setShoulderMode(true);
     setShoulderSubTab(tab);
     setActiveBone(null);
@@ -427,7 +429,9 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
         activeRegionSlug={activeRegionSlug}
         activeStructure={null}
         activeBoneNodes={activeBoneNodes}
-        hoveredRegionSlug={hoveredRegionSlug}
+        hoveredRegionSlug={
+          selectedRegionIdx === null && !activeBone && !shoulderMode ? hoveredRegionSlug : null
+        }
         renderMode={renderMode}
         onRenderModeChange={setRenderMode}
         hiddenMeshKeys={hiddenMeshKeys}
@@ -1218,6 +1222,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                       onMouseEnter={() => setHoveredRegionSlug(slug)}
                       onMouseLeave={() => setHoveredRegionSlug(null)}
                       onClick={() => {
+                        setHoveredRegionSlug(null);
                         setSelectedRegionIdx(epReg.index);
                         setActiveSubgroupFilter('ALL');
                         setMobileSheetExpanded(true);

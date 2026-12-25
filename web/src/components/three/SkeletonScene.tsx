@@ -362,8 +362,8 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
 
     // Update surrounding bone opacity directly in Three.js singleton material (ZERO geometry/mesh re-render!)
     useEffect(() => {
-      const clamped = Math.max(0.05, Math.min(1, surroundingOpacity));
-      const needsTransparency = clamped < 0.98;
+      const clamped = Math.max(0, Math.min(1, surroundingOpacity));
+      const needsTransparency = clamped < 0.99;
       const mat = SHARED_MATERIALS.boneSurrounding;
       const cartMat = SHARED_MATERIALS.cartilageSurrounding;
 
@@ -372,10 +372,12 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
         mat.needsUpdate = true;
       }
       mat.opacity = clamped;
-      mat.depthWrite = !needsTransparency;
+      mat.visible = clamped > 0.01;
+      mat.depthWrite = clamped >= 0.85;
       mat.color.set(needsTransparency ? '#667d7a' : '#e2dbcb');
 
       cartMat.opacity = Math.min(0.85, clamped * 0.8);
+      cartMat.visible = clamped > 0.01;
       cartMat.depthWrite = false;
 
       invalidate();
@@ -548,7 +550,9 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
                 isJointFocused);
 
           const isRegionHovered =
-            Boolean(hoveredRegionGroup) && hoveredRegionGroup === regionGroup;
+            !hasAnySelection &&
+            Boolean(hoveredRegionGroup) &&
+            hoveredRegionGroup === regionGroup;
 
           const useSurroundingMat = hasAnySelection && !isHighlighted;
 
