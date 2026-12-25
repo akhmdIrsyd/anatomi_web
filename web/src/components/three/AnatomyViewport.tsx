@@ -263,15 +263,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   const [showLabels, setShowLabels] = useState(showLabelsDefault);
   const [autoRotate, setAutoRotate] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
-  const [surroundingOpacity, setSurroundingOpacity] = useState(0.42);
+  const [surroundingOpacity, setSurroundingOpacity] = useState(0.28);
   const [localHoveredLandmarkId, setLocalHoveredLandmarkId] = useState<string | null>(null);
 
   // Sync opacity cleanly when user switches between Solid / Isolasi
   useEffect(() => {
     if (renderMode === 'isolate') {
-      setSurroundingOpacity(0.14);
+      setSurroundingOpacity(0.12);
     } else if (renderMode === 'normal') {
-      setSurroundingOpacity((prev) => (prev < 0.22 ? 0.42 : prev));
+      setSurroundingOpacity((prev) => (prev < 0.18 ? 0.28 : prev));
     }
   }, [renderMode]);
 
@@ -734,7 +734,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             stencil: false,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.12,
+            toneMappingExposure: 1.04,
           }}
         >
           {/* Streamlined 3-light medical rig + Raking Side Light mode for bone surface relief! */}

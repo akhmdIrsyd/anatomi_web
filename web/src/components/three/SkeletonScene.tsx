@@ -50,14 +50,14 @@ const SHARED_MATERIALS = {
     roughness: 0.46,
     metalness: 0.04,
   }),
-  // Surrounding bones material: opacity mutated directly in-place (ZERO React re-renders!)
+  // Surrounding bones material: calm darker slate-bone when translucent so ONLY the selected bone stands out clearly!
   boneSurrounding: new THREE.MeshStandardMaterial({
-    color: '#d8d2c2',
-    roughness: 0.52,
-    metalness: 0.03,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
+    color: '#6b827f',
+    roughness: 0.62,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
   }),
   cartilageNormal: new THREE.MeshStandardMaterial({
     color: '#93b2b0',
@@ -67,26 +67,26 @@ const SHARED_MATERIALS = {
     opacity: 0.85,
   }),
   cartilageSurrounding: new THREE.MeshStandardMaterial({
-    color: '#8aa9a7',
-    roughness: 0.4,
-    metalness: 0.05,
+    color: '#5b7370',
+    roughness: 0.55,
+    metalness: 0.03,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.24,
     depthWrite: false,
   }),
-  // Vivid, luminous highlight so the selected bone/region immediately stands out!
+  // Deep, refined medical-atlas highlight (preserves bone shading/contours without glaring neon!)
   boneHighlight: new THREE.MeshStandardMaterial({
-    color: '#a8fff5',
-    emissive: '#14f5d6',
-    emissiveIntensity: 0.92,
-    roughness: 0.2,
-    metalness: 0.05,
+    color: '#34ccb5',
+    emissive: '#0a6e60',
+    emissiveIntensity: 0.36,
+    roughness: 0.32,
+    metalness: 0.06,
   }),
   boneHover: new THREE.MeshStandardMaterial({
-    color: '#c7fff8',
-    emissive: '#22e0c8',
-    emissiveIntensity: 0.48,
-    roughness: 0.28,
+    color: '#7be8d7',
+    emissive: '#107a6b',
+    emissiveIntensity: 0.24,
+    roughness: 0.36,
     metalness: 0.05,
   }),
   boneXray: new THREE.MeshStandardMaterial({
@@ -363,7 +363,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     // Update surrounding bone opacity directly in Three.js singleton material (ZERO geometry/mesh re-render!)
     useEffect(() => {
       const clamped = Math.max(0.05, Math.min(1, surroundingOpacity));
-      const needsTransparency = clamped < 0.99;
+      const needsTransparency = clamped < 0.98;
       const mat = SHARED_MATERIALS.boneSurrounding;
       const cartMat = SHARED_MATERIALS.cartilageSurrounding;
 
@@ -372,11 +372,11 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
         mat.needsUpdate = true;
       }
       mat.opacity = clamped;
-      mat.depthWrite = clamped >= 0.72;
-      mat.color.set(needsTransparency ? '#86aba7' : '#e2dbcb');
+      mat.depthWrite = !needsTransparency;
+      mat.color.set(needsTransparency ? '#667d7a' : '#e2dbcb');
 
-      cartMat.opacity = Math.min(0.85, clamped * 0.85);
-      cartMat.depthWrite = clamped >= 0.85;
+      cartMat.opacity = Math.min(0.85, clamped * 0.8);
+      cartMat.depthWrite = false;
 
       invalidate();
     }, [surroundingOpacity, invalidate]);
@@ -594,6 +594,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
               key={bone.nodeName}
               geometry={bone.geometry}
               material={mat}
+              renderOrder={isHighlighted ? 2 : 0}
               position={[bone.position[0] + ex, bone.position[1] + ey, bone.position[2] + ez]}
               quaternion={bone.quaternion}
               scale={bone.scale}
