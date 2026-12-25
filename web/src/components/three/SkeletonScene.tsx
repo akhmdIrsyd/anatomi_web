@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeEvent, useThree } from '@react-three/fiber';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -28,6 +28,7 @@ interface ParsedBoneEntry {
   quaternion: [number, number, number, number];
   scale: [number, number, number];
   classification: BoneClassification;
+  hoverLabel: string;
   center: THREE.Vector3;
   box: THREE.Box3;
 }
@@ -42,56 +43,66 @@ interface LoadedSkeletonData {
   };
 }
 
-// Singleton PBR materials: compiled once per WebGL context, zero re-allocation on tab switches!
+// Singleton PBR materials: compiled ONCE per WebGL context, zero re-allocation!
 const SHARED_MATERIALS = {
   boneNormal: new THREE.MeshStandardMaterial({
-    color: '#dfd8c8',
-    roughness: 0.48,
+    color: '#e2dbcb',
+    roughness: 0.46,
     metalness: 0.04,
+  }),
+  // Surrounding bones material: opacity mutated directly in-place (ZERO React re-renders!)
+  boneSurrounding: new THREE.MeshStandardMaterial({
+    color: '#d8d2c2',
+    roughness: 0.52,
+    metalness: 0.03,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
   }),
   cartilageNormal: new THREE.MeshStandardMaterial({
     color: '#93b2b0',
     roughness: 0.36,
     metalness: 0.06,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.85,
   }),
-  boneHighlight: new THREE.MeshStandardMaterial({
-    color: '#38e8ce',
-    emissive: '#0e9f8b',
-    emissiveIntensity: 0.45,
-    roughness: 0.3,
-    metalness: 0.08,
-  }),
-  boneHover: new THREE.MeshStandardMaterial({
-    color: '#8cf7e6',
-    emissive: '#148f7e',
-    emissiveIntensity: 0.28,
-    roughness: 0.36,
-    metalness: 0.06,
-  }),
-  boneDimmed: new THREE.MeshStandardMaterial({
-    color: '#3b5756',
-    roughness: 0.65,
-    metalness: 0.02,
+  cartilageSurrounding: new THREE.MeshStandardMaterial({
+    color: '#8aa9a7',
+    roughness: 0.4,
+    metalness: 0.05,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.85,
     depthWrite: false,
   }),
+  // Vivid, luminous highlight so the selected bone/region immediately stands out!
+  boneHighlight: new THREE.MeshStandardMaterial({
+    color: '#a8fff5',
+    emissive: '#14f5d6',
+    emissiveIntensity: 0.92,
+    roughness: 0.2,
+    metalness: 0.05,
+  }),
+  boneHover: new THREE.MeshStandardMaterial({
+    color: '#c7fff8',
+    emissive: '#22e0c8',
+    emissiveIntensity: 0.48,
+    roughness: 0.28,
+    metalness: 0.05,
+  }),
   boneXray: new THREE.MeshStandardMaterial({
-    color: '#84c9c3',
-    emissive: '#164d4a',
-    emissiveIntensity: 0.25,
+    color: '#8cd6cf',
+    emissive: '#185955',
+    emissiveIntensity: 0.28,
     roughness: 0.28,
     metalness: 0.05,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.24,
     depthWrite: false,
   }),
   jointHalo: new THREE.MeshStandardMaterial({
     color: '#c9d8dc',
     emissive: '#38bdf8',
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.3,
     transparent: true,
     opacity: 0.42,
     roughness: 0.16,
@@ -99,13 +110,13 @@ const SHARED_MATERIALS = {
     depthWrite: false,
   }),
   jointHaloActive: new THREE.MeshStandardMaterial({
-    color: '#5ef2dc',
-    emissive: '#14b8a6',
-    emissiveIntensity: 0.65,
+    color: '#7efdf0',
+    emissive: '#14f5d6',
+    emissiveIntensity: 0.85,
     transparent: true,
-    opacity: 0.56,
+    opacity: 0.62,
     roughness: 0.14,
-    metalness: 0.15,
+    metalness: 0.12,
     depthWrite: false,
   }),
 };
@@ -153,10 +164,13 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
         const mesh = obj as THREE.Mesh;
         const nodeName = mesh.name || mesh.parent?.name || 'unknown-bone';
         const classification = classifyBodyPartsNode(nodeName);
+        const epBone = findEpitomeBoneByNode(nodeName);
+        const hoverLabel = epBone
+          ? `${epBone.name}${epBone.side ? ` (${epBone.side})` : ''} · ${epBone.label}`
+          : classification.displayName;
 
         // Preserve native KHR_mesh_quantization Int16 BufferGeometry untouched!
         mesh.matrixWorld.decompose(pos, quat, scl);
-        // Precompute bounding sphere once for ultra-fast Three.js raycasting culling
         if (!mesh.geometry.boundingSphere) {
           mesh.geometry.computeBoundingSphere();
         }
@@ -189,6 +203,7 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
           quaternion: [quat.x, quat.y, quat.z, quat.w],
           scale: [scl.x, scl.y, scl.z],
           classification,
+          hoverLabel,
           center,
           box,
         });
@@ -273,6 +288,8 @@ export interface SkeletonSceneProps {
   shoulderJointFocus?: 'all' | 'AC' | 'GH' | 'SC';
   shoulderSoloBone?: 'S' | 'C' | 'H' | null;
   showCartilage?: boolean;
+  surroundingOpacity?: number;
+  isInteractingRef?: React.MutableRefObject<boolean>;
   activeRegionGroup?: string | null;
   activeMeshKey?: string | null;
   activeBoneNodes?: string[];
@@ -289,6 +306,11 @@ export interface SkeletonSceneProps {
   onBoundsReady?: (bounds: SkeletonBoundsMap) => void;
 }
 
+const IS_COARSE_POINTER =
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(pointer: coarse)').matches;
+
 export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
   ({
     mode = 'skeleton',
@@ -296,6 +318,8 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     shoulderJointFocus = 'all',
     shoulderSoloBone = null,
     showCartilage = true,
+    surroundingOpacity = 1,
+    isInteractingRef,
     activeRegionGroup,
     activeMeshKey,
     activeBoneNodes = [],
@@ -311,9 +335,10 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     const [data, setData] = useState<LoadedSkeletonData | null>(null);
     const notifiedRef = useRef(false);
 
-    // Direct Three.js hover tracking: ZERO React re-renders of 242 meshes on mousemove!
+    // Direct Three.js hover tracking with single delegated group listener (ZERO 242-mesh closures!)
     const hoveredMeshRef = useRef<{ mesh: THREE.Mesh; baseMat: THREE.Material } | null>(null);
     const baseMatMapRef = useRef<Map<string, THREE.Material>>(new Map());
+    const lastHoverTsRef = useRef(0);
 
     useEffect(() => {
       let mounted = true;
@@ -335,9 +360,32 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
       };
     }, [onBoundsReady, invalidate]);
 
-    // Trigger clean single-frame repaint whenever visual props change
+    // Update surrounding bone opacity directly in Three.js singleton material (ZERO geometry/mesh re-render!)
     useEffect(() => {
-      hoveredMeshRef.current = null;
+      const clamped = Math.max(0.05, Math.min(1, surroundingOpacity));
+      const needsTransparency = clamped < 0.99;
+      const mat = SHARED_MATERIALS.boneSurrounding;
+      const cartMat = SHARED_MATERIALS.cartilageSurrounding;
+
+      if (mat.transparent !== needsTransparency) {
+        mat.transparent = needsTransparency;
+        mat.needsUpdate = true;
+      }
+      mat.opacity = clamped;
+      mat.depthWrite = clamped >= 0.72;
+      mat.color.set(needsTransparency ? '#86aba7' : '#e2dbcb');
+
+      cartMat.opacity = Math.min(0.85, clamped * 0.85);
+      cartMat.depthWrite = clamped >= 0.85;
+
+      invalidate();
+    }, [surroundingOpacity, invalidate]);
+
+    useEffect(() => {
+      if (hoveredMeshRef.current) {
+        hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
+        hoveredMeshRef.current = null;
+      }
       invalidate();
     }, [
       mode,
@@ -390,6 +438,66 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
       return [c.x, c.y, c.z];
     }, [data, onlyMeshKey, visibleBones]);
 
+    // Single delegated click handler on parent <group>
+    const handleGroupClick = useCallback(
+      (e: ThreeEvent<MouseEvent>) => {
+        if (e.delta > 6) return; // ignore drag-release clicks
+        e.stopPropagation();
+        const ud = e.object?.userData as
+          | { nodeName?: string; meshKey?: string; regionGroup?: string }
+          | undefined;
+        if (ud?.meshKey && ud?.regionGroup && ud?.nodeName) {
+          onSelectMesh?.(ud.meshKey, ud.regionGroup, ud.nodeName);
+        }
+      },
+      [onSelectMesh]
+    );
+
+    // Single throttled hover handler (disabled on touch devices & while dragging/orbiting!)
+    const handleGroupPointerMove = useCallback(
+      (e: ThreeEvent<PointerEvent>) => {
+        if (IS_COARSE_POINTER || e.buttons !== 0 || isInteractingRef?.current) return;
+        const now = performance.now();
+        if (now - lastHoverTsRef.current < 55) return;
+        lastHoverTsRef.current = now;
+
+        e.stopPropagation();
+        const targetMesh = e.object as THREE.Mesh;
+        const ud = targetMesh?.userData as
+          | { nodeName?: string; meshKey?: string; regionGroup?: string; hoverLabel?: string }
+          | undefined;
+        if (!ud?.nodeName) return;
+
+        if (hoveredMeshRef.current?.mesh === targetMesh) return;
+
+        if (hoveredMeshRef.current) {
+          hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
+          hoveredMeshRef.current = null;
+        }
+
+        const baseMat = baseMatMapRef.current.get(ud.nodeName);
+        if (baseMat && baseMat !== SHARED_MATERIALS.boneHighlight) {
+          targetMesh.material = SHARED_MATERIALS.boneHover;
+          hoveredMeshRef.current = { mesh: targetMesh, baseMat };
+          invalidate();
+        }
+        document.body.style.cursor = 'pointer';
+        onHoverMesh?.(ud.meshKey || null, ud.regionGroup || null, ud.hoverLabel || null);
+      },
+      [isInteractingRef, onHoverMesh, invalidate]
+    );
+
+    const handleGroupPointerOut = useCallback(() => {
+      if (IS_COARSE_POINTER) return;
+      if (hoveredMeshRef.current) {
+        hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
+        hoveredMeshRef.current = null;
+        invalidate();
+      }
+      document.body.style.cursor = 'auto';
+      onHoverMesh?.(null, null, null);
+    }, [onHoverMesh, invalidate]);
+
     if (!data) {
       return null;
     }
@@ -403,17 +511,25 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
           ? [-fcx - singleBoneCenter[0], -fcy - singleBoneCenter[1], -fcz - singleBoneCenter[2]]
           : [-fcx, -fcy, -fcz];
 
-    return (
-      <group position={groupPosition}>
-        {visibleBones.map((bone) => {
-          const { meshKey, regionGroup, isCartilage, displayName } = bone.classification;
+    const hasExactNodeSelection = activeNodeSet.size > 0;
+    const hasAnySelection =
+      hasExactNodeSelection ||
+      Boolean(activeMeshKey) ||
+      Boolean(activeRegionGroup) ||
+      (mode === 'shoulder' && shoulderJointFocus !== 'all');
 
-          if (hiddenSet.has(meshKey)) {
-            return null;
-          }
-          if (!showCartilage && isCartilage) {
-            return null;
-          }
+    return (
+      <group
+        position={groupPosition}
+        onClick={handleGroupClick}
+        onPointerMove={IS_COARSE_POINTER ? undefined : handleGroupPointerMove}
+        onPointerOut={IS_COARSE_POINTER ? undefined : handleGroupPointerOut}
+      >
+        {visibleBones.map((bone) => {
+          const { meshKey, regionGroup, isCartilage } = bone.classification;
+
+          if (hiddenSet.has(meshKey)) return null;
+          if (!showCartilage && isCartilage) return null;
 
           const isJointFocused =
             mode === 'shoulder' &&
@@ -423,7 +539,6 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
                 (meshKey === 'scapula_r' || meshKey === 'humerus_r')) ||
               (shoulderJointFocus === 'SC' && meshKey === 'clavicle_r'));
 
-          const hasExactNodeSelection = activeNodeSet.size > 0;
           const isHighlighted =
             !onlyMeshKey &&
             (hasExactNodeSelection
@@ -431,28 +546,25 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
               : activeMeshKey === meshKey ||
                 (!activeMeshKey && activeRegionGroup === regionGroup) ||
                 isJointFocused);
+
           const isRegionHovered =
             Boolean(hoveredRegionGroup) && hoveredRegionGroup === regionGroup;
-          const isIsolateDimmed =
-            (renderMode === 'isolate' &&
-              Boolean(hasExactNodeSelection || activeMeshKey || activeRegionGroup) &&
-              !isHighlighted) ||
-            (mode === 'shoulder' &&
-              !shoulderSoloBone &&
-              shoulderJointFocus !== 'all' &&
-              !isJointFocused);
 
-          let mat: THREE.Material = isCartilage
-            ? SHARED_MATERIALS.cartilageNormal
-            : SHARED_MATERIALS.boneNormal;
+          const useSurroundingMat = hasAnySelection && !isHighlighted;
+
+          let mat: THREE.Material;
           if (isHighlighted) {
             mat = SHARED_MATERIALS.boneHighlight;
           } else if (isRegionHovered) {
             mat = SHARED_MATERIALS.boneHover;
           } else if (renderMode === 'xray') {
             mat = SHARED_MATERIALS.boneXray;
-          } else if (isIsolateDimmed) {
-            mat = SHARED_MATERIALS.boneDimmed;
+          } else if (useSurroundingMat) {
+            mat = isCartilage
+              ? SHARED_MATERIALS.cartilageSurrounding
+              : SHARED_MATERIALS.boneSurrounding;
+          } else {
+            mat = isCartilage ? SHARED_MATERIALS.cartilageNormal : SHARED_MATERIALS.boneNormal;
           }
 
           baseMatMapRef.current.set(bone.nodeName, mat);
@@ -477,45 +589,6 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
             }
           }
 
-          const handleClick = (e: ThreeEvent<MouseEvent>) => {
-            e.stopPropagation();
-            onSelectMesh?.(meshKey, regionGroup, bone.nodeName);
-          };
-
-          const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
-            e.stopPropagation();
-            const targetMesh = e.object as THREE.Mesh;
-            if (hoveredMeshRef.current && hoveredMeshRef.current.mesh !== targetMesh) {
-              hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
-            }
-            const baseMat = baseMatMapRef.current.get(bone.nodeName) || mat;
-            if (baseMat !== SHARED_MATERIALS.boneHighlight) {
-              targetMesh.material = SHARED_MATERIALS.boneHover;
-              hoveredMeshRef.current = { mesh: targetMesh, baseMat };
-              invalidate();
-            } else {
-              hoveredMeshRef.current = null;
-            }
-            const epBone = findEpitomeBoneByNode(bone.nodeName);
-            const hoverLabel = epBone
-              ? `${epBone.name}${epBone.side ? ` (${epBone.side})` : ''} · ${epBone.label}`
-              : displayName;
-            document.body.style.cursor = 'pointer';
-            onHoverMesh?.(meshKey, regionGroup, hoverLabel);
-          };
-
-          const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
-            e.stopPropagation();
-            const targetMesh = e.object as THREE.Mesh;
-            if (hoveredMeshRef.current && hoveredMeshRef.current.mesh === targetMesh) {
-              targetMesh.material = hoveredMeshRef.current.baseMat;
-              hoveredMeshRef.current = null;
-              invalidate();
-            }
-            document.body.style.cursor = 'auto';
-            onHoverMesh?.(null, null, null);
-          };
-
           return (
             <mesh
               key={bone.nodeName}
@@ -524,9 +597,12 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
               position={[bone.position[0] + ex, bone.position[1] + ey, bone.position[2] + ez]}
               quaternion={bone.quaternion}
               scale={bone.scale}
-              onClick={handleClick}
-              onPointerOver={handlePointerOver}
-              onPointerOut={handlePointerOut}
+              userData={{
+                nodeName: bone.nodeName,
+                meshKey,
+                regionGroup,
+                hoverLabel: bone.hoverLabel,
+              }}
             />
           );
         })}
@@ -545,7 +621,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
                   : SHARED_MATERIALS.jointHalo
               }
             >
-              <sphereGeometry args={[0.088, 22, 22]} />
+              <sphereGeometry args={[0.088, 20, 20]} />
             </mesh>
             <mesh
               position={[
@@ -559,7 +635,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
                   : SHARED_MATERIALS.jointHalo
               }
             >
-              <sphereGeometry args={[0.052, 18, 18]} />
+              <sphereGeometry args={[0.052, 16, 16]} />
             </mesh>
           </>
         )}

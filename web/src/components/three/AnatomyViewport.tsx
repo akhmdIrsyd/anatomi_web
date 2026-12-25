@@ -50,7 +50,10 @@ interface CameraRigProps {
   zoomScale: number;
   autoRotate: boolean;
   controlsRef: React.RefObject<OrbitControlsImpl>;
+  isInteractingRef: React.MutableRefObject<boolean>;
 }
+
+const IS_MOBILE_DEVICE = typeof window !== 'undefined' && window.innerWidth < 768;
 
 const CameraRig: React.FC<CameraRigProps> = ({
   desiredPosition,
@@ -58,11 +61,13 @@ const CameraRig: React.FC<CameraRigProps> = ({
   zoomScale,
   autoRotate,
   controlsRef,
+  isInteractingRef,
 }) => {
-  const { camera, invalidate } = useThree();
+  const { camera, gl, invalidate } = useThree();
   const animating = useRef(false);
   const goalPos = useRef(new THREE.Vector3(...desiredPosition));
   const goalTarget = useRef(new THREE.Vector3(...desiredTarget));
+  const dprTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const targetVec = new THREE.Vector3(...desiredTarget);
@@ -81,19 +86,26 @@ const CameraRig: React.FC<CameraRigProps> = ({
     }
   }, [autoRotate, invalidate]);
 
+  useEffect(() => {
+    return () => {
+      if (dprTimerRef.current) window.clearTimeout(dprTimerRef.current);
+    };
+  }, []);
+
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls) return;
 
     if (animating.current) {
-      const speed = Math.min(1, delta * 5.8);
-      camera.position.lerp(goalPos.current, speed);
-      controls.target.lerp(goalTarget.current, speed);
+      // Frame-rate independent exponential smoothing (silky at 60Hz, 90Hz & 120Hz!)
+      const alpha = 1 - Math.exp(-8.5 * Math.min(delta, 0.05));
+      camera.position.lerp(goalPos.current, alpha);
+      controls.target.lerp(goalTarget.current, alpha);
       controls.update();
 
       if (
-        camera.position.distanceTo(goalPos.current) < 0.015 &&
-        controls.target.distanceTo(goalTarget.current) < 0.015
+        camera.position.distanceTo(goalPos.current) < 0.012 &&
+        controls.target.distanceTo(goalTarget.current) < 0.012
       ) {
         camera.position.copy(goalPos.current);
         controls.target.copy(goalTarget.current);
@@ -113,13 +125,30 @@ const CameraRig: React.FC<CameraRigProps> = ({
       ref={controlsRef}
       makeDefault
       enableDamping
-      dampingFactor={0.08}
+      dampingFactor={0.075}
+      rotateSpeed={0.85}
+      zoomSpeed={0.95}
+      panSpeed={0.85}
       autoRotate={autoRotate}
-      autoRotateSpeed={1.3}
+      autoRotateSpeed={1.0}
       minDistance={0.45}
       maxDistance={12}
       onStart={() => {
         animating.current = false;
+        isInteractingRef.current = true;
+        if (dprTimerRef.current) window.clearTimeout(dprTimerRef.current);
+        // Drop to 1.0 DPR while orbiting for locked 60-120fps smoothness on mobile & laptops
+        gl.setPixelRatio(1);
+      }}
+      onEnd={() => {
+        isInteractingRef.current = false;
+        if (dprTimerRef.current) window.clearTimeout(dprTimerRef.current);
+        // Restore crisp resting DPR after inertia settles
+        dprTimerRef.current = window.setTimeout(() => {
+          const maxDpr = IS_MOBILE_DEVICE ? 1.25 : 1.5;
+          gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+          invalidate();
+        }, 180);
       }}
       onChange={() => {
         invalidate();
@@ -227,13 +256,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 }) => {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const tooltipRef = useRef<TooltipHandle>(null);
+  const isInteractingRef = useRef(false);
 
   const [bounds, setBounds] = useState<SkeletonBoundsMap | null>(null);
   const [preset, setPreset] = useState<CameraPreset>('anterior');
   const [showLabels, setShowLabels] = useState(showLabelsDefault);
   const [autoRotate, setAutoRotate] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
+  const [surroundingOpacity, setSurroundingOpacity] = useState(0.42);
   const [localHoveredLandmarkId, setLocalHoveredLandmarkId] = useState<string | null>(null);
+
+  // Sync opacity cleanly when user switches between Solid / Isolasi
+  useEffect(() => {
+    if (renderMode === 'isolate') {
+      setSurroundingOpacity(0.14);
+    } else if (renderMode === 'normal') {
+      setSurroundingOpacity((prev) => (prev < 0.22 ? 0.42 : prev));
+    }
+  }, [renderMode]);
 
   const hoveredLandmarkId = externalHoveredLandmarkId ?? localHoveredLandmarkId;
   const activeRegion = regions.find((r) => r.slug === activeRegionSlug) || null;
@@ -242,6 +282,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     activeStructure?.landmarks.find((lm) => lm.id === activeLandmarkId) || null;
 
   const effectiveMeshKey = highlightMeshOverride ?? activeStructure?.meshKey ?? null;
+
+  const hasActiveFocus =
+    activeBoneNodes.length > 0 ||
+    Boolean(effectiveMeshKey) ||
+    Boolean(activeRegion) ||
+    (mode === 'shoulder' && shoulderJointFocus !== 'all');
 
   const handleBoundsReady = useCallback((b: SkeletonBoundsMap) => {
     setBounds(b);
@@ -637,6 +683,28 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             )}
           </div>
         )}
+
+        {/* Surrounding Bone Opacity Slider (appears whenever a bone/region is highlighted!) */}
+        {!onlyMeshKey && renderMode !== 'xray' && hasActiveFocus && (
+          <div className="flex items-center gap-2 rounded-xl border border-white/12 bg-botanical-950/75 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
+            <span className="text-[10px] font-medium text-white/75 sm:text-[11px]">
+              Tulang lain
+            </span>
+            <input
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.05}
+              aria-label="Opasitas tulang sekitar"
+              value={surroundingOpacity}
+              onChange={(e) => setSurroundingOpacity(parseFloat(e.target.value))}
+              className="h-1 w-16 cursor-pointer appearance-none rounded-lg bg-white/25 accent-cyanGlow-400 sm:w-20"
+            />
+            <span className="w-7 text-right text-[10px] font-semibold tabular-nums text-cyanGlow-400">
+              {Math.round(surroundingOpacity * 100)}%
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Zero-rerender Floating Bone Hover Tooltip */}
@@ -654,11 +722,11 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         </div>
       )}
 
-      {/* Full-Screen 3D Canvas (frameloop="demand" = 0% GPU idle usage, capped DPR 1.5, streamlined 3-light rig) */}
+      {/* Full-Screen 3D Canvas (frameloop="demand" + adaptive DPR during orbit + delegated events) */}
       <div className="absolute inset-0 h-full w-full">
         <Canvas
           frameloop="demand"
-          dpr={[1, 1.5]}
+          dpr={IS_MOBILE_DEVICE ? [1, 1.25] : [1, 1.5]}
           camera={{ position: [0, 0.15, 6.2], fov: 36, near: 0.08, far: 60 }}
           gl={{
             antialias: true,
@@ -666,7 +734,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             stencil: false,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.08,
+            toneMappingExposure: 1.12,
           }}
         >
           {/* Streamlined 3-light medical rig + Raking Side Light mode for bone surface relief! */}
@@ -688,6 +756,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             shoulderJointFocus={shoulderJointFocus}
             shoulderSoloBone={shoulderSoloBone}
             showCartilage={showCartilage}
+            surroundingOpacity={surroundingOpacity}
+            isInteractingRef={isInteractingRef}
             activeRegionGroup={activeRegion?.meshGroupKey || null}
             activeMeshKey={effectiveMeshKey}
             activeBoneNodes={activeBoneNodes}
@@ -700,12 +770,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             onBoundsReady={handleBoundsReady}
           />
 
-          {/* 3D Region Callouts */}
+          {/* 3D Region Callouts (hidden when an individual bone is focused for smoother 3D movement) */}
           {bounds &&
             mode === 'skeleton' &&
             !onlyMeshKey &&
             showLabels &&
             !activeStructure &&
+            activeBoneNodes.length === 0 &&
             !highlightMeshOverride &&
             regions.map((region) => {
               const isAct =
@@ -827,6 +898,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             zoomScale={zoomScale}
             autoRotate={autoRotate}
             controlsRef={controlsRef}
+            isInteractingRef={isInteractingRef}
           />
         </Canvas>
       </div>
