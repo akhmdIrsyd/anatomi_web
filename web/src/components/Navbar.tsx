@@ -1,0 +1,348 @@
+import React, { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  BookOpen,
+  Box,
+  Check,
+  ChevronDown,
+  Compass,
+  GraduationCap,
+  HelpCircle,
+  LayoutDashboard,
+  LogOut,
+  Maximize,
+  Minimize,
+} from 'lucide-react';
+import { ClassroomInfo, User } from '../types/anatomy';
+import { apiRequest } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+
+export type ActiveTab = 'atlas' | 'studio' | 'practicum' | 'progress' | 'lecturer';
+
+interface NavbarProps {
+  user: User;
+  activeTab: ActiveTab;
+  onTabChange: (tab: ActiveTab) => void;
+  onOpenHelp: () => void;
+  onLogout: () => void;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({
+  user,
+  activeTab,
+  onTabChange,
+  onOpenHelp,
+  onLogout,
+}) => {
+  const { selectClassroom, joinClassByCode } = useAuth();
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [classMenuOpen, setClassMenuOpen] = useState(false);
+  const [activeClasses, setActiveClasses] = useState<ClassroomInfo[]>([]);
+  const [loadingClasses, setLoadingClasses] = useState(false);
+  const [switchingClass, setSwitchingClass] = useState(false);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinCodeError, setJoinCodeError] = useState<string | null>(null);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement
+        .requestFullscreen?.()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
+    } else {
+      document
+        .exitFullscreen?.()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {});
+    }
+  };
+
+  const openClassPicker = async () => {
+    const nextOpen = !classMenuOpen;
+    setClassMenuOpen(nextOpen);
+    if (nextOpen) {
+      setLoadingClasses(true);
+      try {
+        const res = await apiRequest<{ classrooms: ClassroomInfo[] }>('/classes/active');
+        setActiveClasses(res.classrooms);
+      } finally {
+        setLoadingClasses(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!classMenuOpen) return;
+    const closeOnEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setClassMenuOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEsc);
+    return () => window.removeEventListener('keydown', closeOnEsc);
+  }, [classMenuOpen]);
+
+  const handleSelectClass = async (classroomId: string) => {
+    setSwitchingClass(true);
+    setJoinCodeError(null);
+    try {
+      await selectClassroom(classroomId);
+      setClassMenuOpen(false);
+    } catch (err) {
+      setJoinCodeError(err instanceof Error ? err.message : 'Gagal pindah kelas.');
+    } finally {
+      setSwitchingClass(false);
+    }
+  };
+
+  const handleJoinByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinCodeInput.trim()) return;
+    setSwitchingClass(true);
+    setJoinCodeError(null);
+    try {
+      await joinClassByCode(joinCodeInput.trim().toUpperCase());
+      setJoinCodeInput('');
+      setClassMenuOpen(false);
+    } catch (err) {
+      setJoinCodeError(err instanceof Error ? err.message : 'Kode kelas tidak valid.');
+    } finally {
+      setSwitchingClass(false);
+    }
+  };
+
+  const roleLabel =
+    user.role === 'LECTURER' ? 'Dosen' : user.role === 'STUDENT' ? 'Mahasiswa' : 'Umum';
+
+  const navItems: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'atlas', label: 'Jelajah 3D', icon: <Compass className="h-4 w-4" /> },
+    { id: 'studio', label: 'Bedah 3D', icon: <Box className="h-4 w-4" /> },
+    { id: 'practicum', label: 'Kuis 3D', icon: <GraduationCap className="h-4 w-4" /> },
+    ...(user.role === 'LECTURER'
+      ? [{ id: 'lecturer' as ActiveTab, label: 'Panel Dosen', icon: <LayoutDashboard className="h-4 w-4" /> }]
+      : [{ id: 'progress' as ActiveTab, label: 'Progres', icon: <BarChart3 className="h-4 w-4" /> }]),
+  ];
+
+  return (
+    <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-white/10 bg-botanical-900 px-3.5 text-white shadow-sm sm:h-16 sm:px-6">
+      {/* Left Brand */}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => onTabChange('atlas')}
+          className="flex items-center gap-2.5 text-left focus:outline-none"
+        >
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyanGlow-400/30 bg-botanical-800 shadow-inner">
+            <svg viewBox="0 0 32 32" className="h-5 w-5" fill="none">
+              <path
+                d="M16 4C10.5 4 7 8 7 13C7 16.5 8.7 19.2 10.8 20.8L11.4 25C11.6 26.2 12.6 27 13.8 27H18.2C19.4 27 20.4 26.2 20.6 25L21.2 20.8C23.3 19.2 25 16.5 25 13C25 8 21.5 4 16 4Z"
+                fill="#38D9C0"
+                fillOpacity="0.22"
+                stroke="#38D9C0"
+                strokeWidth="1.6"
+              />
+              <circle cx="12.5" cy="13.5" r="1.8" fill="#38D9C0" />
+              <circle cx="19.5" cy="13.5" r="1.8" fill="#38D9C0" />
+              <path d="M13 22.5H19" stroke="#38D9C0" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-serif text-base font-semibold tracking-[0.14em] text-white sm:text-lg">
+                ANATOMICA
+              </span>
+              <span className="hidden rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/70 sm:inline-block">
+                v1.0 3D
+              </span>
+            </div>
+            <p className="hidden text-[9px] tracking-[0.26em] text-cyanGlow-400/80 sm:block">
+              BELAJAR TUBUH 3D
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* Center Navigation Tabs (Desktop) */}
+      <nav className="hidden h-full items-center gap-1 lg:flex" aria-label="Navigasi utama">
+        {navItems.map((item) => {
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onTabChange(item.id)}
+              className={`relative flex h-full items-center gap-2 px-4 text-sm font-medium transition ${
+                isActive ? 'text-white' : 'text-white/65 hover:text-white/95'
+              }`}
+            >
+              <span className={isActive ? 'text-cyanGlow-400' : 'text-white/55'}>{item.icon}</span>
+              <span>{item.label}</span>
+              {isActive && (
+                <span className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-t-full bg-cyanGlow-400" />
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Right User, Student Active Class Picker & Utility Actions */}
+      <div className="flex items-center gap-2 sm:gap-2.5">
+        {/* Mahasiswa Active Class Switcher (1-click pick any active class!) */}
+        {user.role === 'STUDENT' && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={openClassPicker}
+              className="flex items-center gap-1.5 rounded-xl border border-cyanGlow-400/35 bg-botanical-800/90 px-2.5 py-1.5 text-xs font-medium text-white transition hover:border-cyanGlow-400/70"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-cyanGlow-400" />
+              <span className="max-w-[110px] truncate sm:max-w-[150px]">
+                {user.classroom ? `${user.classroom.code}` : 'Pilih Kelas'}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-white/60" />
+            </button>
+
+            {classMenuOpen && (
+              <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-white/15 bg-botanical-950/95 p-3.5 text-white shadow-2xl backdrop-blur-xl">
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-cyanGlow-400">
+                  MASUK KELAS DENGAN KODE
+                </p>
+                <form onSubmit={handleJoinByCode} className="mt-1.5 flex gap-1.5">
+                  <input
+                    type="text"
+                    value={joinCodeInput}
+                    onChange={(e) => {
+                      setJoinCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''));
+                      setJoinCodeError(null);
+                    }}
+                    placeholder="Kode kelas (mis. ANAT-B)"
+                    className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-white placeholder:text-white/40 outline-none focus:border-cyanGlow-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={switchingClass || !joinCodeInput.trim()}
+                    className="rounded-lg bg-cyanGlow-400 px-3 py-1.5 text-xs font-bold text-botanical-950 transition hover:bg-cyanGlow-500 disabled:opacity-50"
+                  >
+                    Masuk
+                  </button>
+                </form>
+                {joinCodeError && (
+                  <p className="mt-1.5 text-[11px] text-rose-300">{joinCodeError}</p>
+                )}
+
+                <p className="mt-3.5 text-[10px] font-semibold uppercase tracking-widest text-white/60">
+                  ATAU PILIH KELAS AKTIF
+                </p>
+
+                <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
+                  {loadingClasses ? (
+                    <p className="py-4 text-center text-xs text-white/60">Memuat kelas aktif...</p>
+                  ) : activeClasses.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-white/60">
+                      Belum ada kelas yang diaktifkan oleh dosen.
+                    </p>
+                  ) : (
+                    activeClasses.map((cls) => {
+                      const isCurrent = user.classroomId === cls.id;
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          disabled={switchingClass}
+                          onClick={() => handleSelectClass(cls.id)}
+                          className={`flex w-full items-start justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
+                            isCurrent
+                              ? 'border-cyanGlow-400/60 bg-cyanGlow-400/15'
+                              : 'border-white/10 bg-white/5 hover:border-white/25 hover:bg-white/10'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyanGlow-400">
+                                {cls.code}
+                              </span>
+                              <p className="truncate text-xs font-semibold text-white">
+                                {cls.name}
+                              </p>
+                            </div>
+                            {cls.description && (
+                              <p className="mt-1 line-clamp-2 text-[11px] text-white/60">
+                                {cls.description}
+                              </p>
+                            )}
+                          </div>
+                          {isCurrent && <Check className="mt-0.5 h-4 w-4 shrink-0 text-cyanGlow-400" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="hidden items-center gap-2 text-right md:flex">
+          <div>
+            <p className="text-xs font-medium leading-tight text-white/95">{user.fullName}</p>
+            <p className="text-[11px] leading-tight text-white/55">
+              {user.role === 'STUDENT' && user.classroom
+                ? user.classroom.name
+                : user.institution}{' '}
+              ·{' '}
+              <span
+                className={
+                  user.role === 'LECTURER'
+                    ? 'text-amber-300'
+                    : user.role === 'STUDENT'
+                      ? 'text-cyanGlow-400'
+                      : 'text-emerald-300'
+                }
+              >
+                {roleLabel}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold md:hidden ${
+            user.role === 'LECTURER'
+              ? 'bg-amber-400/20 text-amber-200'
+              : user.role === 'STUDENT'
+                ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
+                : 'bg-emerald-400/20 text-emerald-200'
+          }`}
+        >
+          {roleLabel}
+        </span>
+
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          title="Panduan & pintasan keyboard"
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/80 transition hover:border-cyanGlow-400/50 hover:text-white"
+        >
+          <HelpCircle className="h-4 w-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title="Mode layar penuh"
+          className="hidden h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white/80 transition hover:border-cyanGlow-400/50 hover:text-white sm:flex"
+        >
+          {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          title="Keluar akun"
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-white/80 transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-200"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Keluar</span>
+        </button>
+      </div>
+    </header>
+  );
+};

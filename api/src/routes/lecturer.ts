@@ -1,0 +1,591 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { QuestionType, UserRole } from '@prisma/client';
+import { prisma } from '../lib/prisma';
+import { requireAuth, requireRole } from '../middleware/auth';
+
+const router = Router();
+
+router.use(requireAuth, requireRole(UserRole.LECTURER));
+
+router.get('/overview', async (_req, res) => {
+  try {
+    const [learners, quizzes, attempts, structuresCount, classrooms] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: { in: [UserRole.STUDENT, UserRole.GENERAL] } },
+        orderBy: { fullName: 'asc' },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+          isActive: true,
+          identifierNumber: true,
+          institution: true,
+          cohort: true,
+          classroomId: true,
+          classroom: { select: { id: true, name: true, code: true, isActive: true } },
+          createdAt: true,
+          studyProgress: {
+            select: { status: true },
+          },
+          quizAttempts: {
+            orderBy: { completedAt: 'desc' },
+            include: {
+              quiz: { select: { title: true } },
+            },
+          },
+        },
+      }),
+      prisma.practicumQuiz.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          region: { select: { nameId: true } },
+          _count: { select: { questions: true, attempts: true } },
+        },
+      }),
+      prisma.quizAttempt.findMany({
+        orderBy: { completedAt: 'desc' },
+        take: 30,
+        include: {
+          user: { select: { fullName: true, identifierNumber: true } },
+          quiz: { select: { title: true } },
+        },
+      }),
+      prisma.anatomicalStructure.count(),
+      prisma.classroom.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          _count: { select: { members: true } },
+        },
+      }),
+    ]);
+
+    const averageClassScore =
+      attempts.length > 0
+        ? Math.round(attempts.reduce((acc, a) => acc + a.percentage, 0) / attempts.length)
+        : 0;
+
+    const studentSummaries = learners.map((s) => {
+      const mastered = s.studyProgress.filter((p) => p.status === 'MASTERED').length;
+      const avgScore =
+        s.quizAttempts.length > 0
+          ? Math.round(s.quizAttempts.reduce((acc, a) => acc + a.percentage, 0) / s.quizAttempts.length)
+          : null;
+
+      return {
+        id: s.id,
+        fullName: s.fullName,
+        email: s.email,
+        role: s.role,
+        isActive: s.isActive,
+        identifierNumber: s.identifierNumber,
+        institution: s.institution,
+        cohort: s.cohort,
+        classroomId: s.classroomId,
+        classroomName: s.classroom?.name || null,
+        classroomCode: s.classroom?.code || null,
+        masteredCount: mastered,
+        masteryPercent: structuresCount > 0 ? Math.round((mastered / structuresCount) * 100) : 0,
+        attemptCount: s.quizAttempts.length,
+        averageScore: avgScore,
+        lastAttemptAt: s.quizAttempts[0]?.completedAt || null,
+      };
+    });
+
+    res.json({
+      stats: {
+        totalStudents: learners.length,
+        totalActiveClasses: classrooms.filter((c) => c.isActive).length,
+        totalClasses: classrooms.length,
+        totalQuizzes: quizzes.length,
+        totalStructures: structuresCount,
+        totalAttempts: attempts.length,
+        averageClassScore,
+      },
+      students: studentSummaries,
+      classrooms: classrooms.map((c) => ({
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        description: c.description,
+        isActive: c.isActive,
+        memberCount: c._count.members,
+        createdAt: c.createdAt,
+      })),
+      quizzes: quizzes.map((q) => ({
+        id: q.id,
+        title: q.title,
+        description: q.description,
+        durationMinutes: q.durationMinutes,
+        isPublished: q.isPublished,
+        regionName: q.region?.nameId || 'Semua Bagian',
+        questionCount: q._count.questions,
+        attemptCount: q._count.attempts,
+        createdAt: q.createdAt,
+      })),
+      recentAttempts: attempts,
+    });
+  } catch (err) {
+    console.error('Lecturer overview error:', err);
+    res.status(500).json({ error: 'Gagal memuat dashboard dosen.' });
+  }
+});
+
+// ================= CLASSROOM MANAGEMENT =================
+
+const createClassSchema = z.object({
+  name: z.string().min(3, 'Nama kelas minimal 3 karakter'),
+  code: z
+    .string()
+    .min(3, 'Kode kelas minimal 3 karakter')
+    .max(24, 'Kode kelas maksimal 24 karakter')
+    .regex(/^[A-Za-z0-9_-]+$/, 'Kode kelas hanya boleh huruf, angka, tanda hubung (-), atau garis bawah (_)'),
+  description: z.string().optional().default(''),
+  isActive: z.boolean().optional().default(true),
+});
+
+router.get('/classes', async (_req, res) => {
+  try {
+    const classrooms = await prisma.classroom.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        _count: { select: { members: true } },
+      },
+    });
+    res.json({
+      classrooms: classrooms.map((c) => ({
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        description: c.description,
+        isActive: c.isActive,
+        memberCount: c._count.members,
+        createdAt: c.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error('Get classes error:', err);
+    res.status(500).json({ error: 'Gagal memuat daftar kelas.' });
+  }
+});
+
+router.post('/classes', async (req, res) => {
+  const parsed = createClassSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data kelas tidak valid.' });
+    return;
+  }
+
+  const normalizedCode = parsed.data.code.trim().toUpperCase();
+  try {
+    const existing = await prisma.classroom.findUnique({ where: { code: normalizedCode } });
+    if (existing) {
+      res.status(409).json({ error: `Kode kelas "${normalizedCode}" sudah digunakan.` });
+      return;
+    }
+
+    const classroom = await prisma.classroom.create({
+      data: {
+        name: parsed.data.name.trim(),
+        code: normalizedCode,
+        description: parsed.data.description.trim(),
+        isActive: parsed.data.isActive,
+        createdById: req.user!.userId,
+      },
+    });
+
+    res.status(201).json({ classroom });
+  } catch (err) {
+    console.error('Create class error:', err);
+    res.status(500).json({ error: 'Gagal membuat kelas baru.' });
+  }
+});
+
+router.patch('/classes/:id/toggle', async (req, res) => {
+  try {
+    const existing = await prisma.classroom.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+
+    const updated = await prisma.classroom.update({
+      where: { id: existing.id },
+      data: { isActive: !existing.isActive },
+    });
+
+    res.json({ classroom: updated });
+  } catch (err) {
+    console.error('Toggle class error:', err);
+    res.status(500).json({ error: 'Gagal mengubah status kelas.' });
+  }
+});
+
+router.delete('/classes/:id', async (req, res) => {
+  try {
+    await prisma.classroom.delete({ where: { id: req.params.id } });
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error('Delete class error:', err);
+    res.status(500).json({ error: 'Gagal menghapus kelas.' });
+  }
+});
+
+// ================= USER MANAGEMENT =================
+
+router.get('/users', async (_req, res) => {
+  try {
+    const users = await prisma.user.findMany({
+      orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        identifierNumber: true,
+        institution: true,
+        cohort: true,
+        classroomId: true,
+        classroom: { select: { id: true, name: true, code: true, isActive: true } },
+        createdAt: true,
+        _count: { select: { quizAttempts: true } },
+      },
+    });
+
+    res.json({
+      users: users.map((u) => ({
+        ...u,
+        attemptCount: u._count.quizAttempts,
+        _count: undefined,
+      })),
+    });
+  } catch (err) {
+    console.error('List users error:', err);
+    res.status(500).json({ error: 'Gagal memuat daftar pengguna.' });
+  }
+});
+
+const createUserSchema = z.object({
+  email: z.string().email('Format email tidak valid'),
+  password: z.string().min(6, 'Password minimal 6 karakter'),
+  fullName: z.string().min(2, 'Nama lengkap minimal 2 karakter'),
+  role: z.enum(['STUDENT', 'GENERAL', 'LECTURER']),
+  identifierNumber: z.string().optional().default(''),
+  institution: z.string().optional().default(''),
+  classroomId: z.string().nullable().optional(),
+  isActive: z.boolean().optional().default(true),
+});
+
+router.post('/users', async (req, res) => {
+  const parsed = createUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data pengguna tidak valid.' });
+    return;
+  }
+
+  const normalizedEmail = parsed.data.email.toLowerCase().trim();
+  try {
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (existing) {
+      res.status(409).json({ error: 'Email sudah terdaftar.' });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const user = await prisma.user.create({
+      data: {
+        email: normalizedEmail,
+        passwordHash,
+        fullName: parsed.data.fullName.trim(),
+        role: parsed.data.role as UserRole,
+        isActive: parsed.data.isActive,
+        identifierNumber: parsed.data.identifierNumber.trim() || `${parsed.data.role}-${Date.now().toString().slice(-4)}`,
+        institution:
+          parsed.data.institution.trim() ||
+          (parsed.data.role === 'LECTURER' ? 'Dosen Anatomi' : parsed.data.role === 'STUDENT' ? 'Mahasiswa' : 'Umum / Mandiri'),
+        classroomId: parsed.data.classroomId || null,
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        identifierNumber: true,
+        institution: true,
+        classroomId: true,
+        classroom: { select: { id: true, name: true, code: true, isActive: true } },
+        createdAt: true,
+      },
+    });
+
+    res.status(201).json({ user });
+  } catch (err) {
+    console.error('Create user error:', err);
+    res.status(500).json({ error: 'Gagal menambahkan pengguna.' });
+  }
+});
+
+const updateUserSchema = z.object({
+  fullName: z.string().min(2).optional(),
+  role: z.enum(['STUDENT', 'GENERAL', 'LECTURER']).optional(),
+  identifierNumber: z.string().optional(),
+  institution: z.string().optional(),
+  classroomId: z.string().nullable().optional(),
+  isActive: z.boolean().optional(),
+  newPassword: z.string().min(6).optional().or(z.literal('')),
+});
+
+router.put('/users/:id', async (req, res) => {
+  const parsed = updateUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data perubahan user tidak valid.' });
+    return;
+  }
+
+  try {
+    // Prevent lecturer from locking themselves out
+    if (req.params.id === req.user!.userId && parsed.data.isActive === false) {
+      res.status(400).json({ error: 'Anda tidak dapat menonaktifkan akun Anda sendiri.' });
+      return;
+    }
+    if (req.params.id === req.user!.userId && parsed.data.role && parsed.data.role !== 'LECTURER') {
+      res.status(400).json({ error: 'Anda tidak dapat menurunkan peran akun Anda sendiri.' });
+      return;
+    }
+
+    const updateData: Record<string, unknown> = {};
+    if (parsed.data.fullName !== undefined) updateData.fullName = parsed.data.fullName.trim();
+    if (parsed.data.role !== undefined) updateData.role = parsed.data.role as UserRole;
+    if (parsed.data.identifierNumber !== undefined) updateData.identifierNumber = parsed.data.identifierNumber.trim();
+    if (parsed.data.institution !== undefined) updateData.institution = parsed.data.institution.trim();
+    if (parsed.data.classroomId !== undefined) updateData.classroomId = parsed.data.classroomId || null;
+    if (parsed.data.isActive !== undefined) updateData.isActive = parsed.data.isActive;
+    if (parsed.data.newPassword && parsed.data.newPassword.length >= 6) {
+      updateData.passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+    }
+
+    const user = await prisma.user.update({
+      where: { id: req.params.id },
+      data: updateData,
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        identifierNumber: true,
+        institution: true,
+        classroomId: true,
+        classroom: { select: { id: true, name: true, code: true, isActive: true } },
+        createdAt: true,
+      },
+    });
+
+    res.json({ user });
+  } catch (err) {
+    console.error('Update user error:', err);
+    res.status(500).json({ error: 'Gagal memperbarui data pengguna.' });
+  }
+});
+
+router.delete('/users/:id', async (req, res) => {
+  if (req.params.id === req.user!.userId) {
+    res.status(400).json({ error: 'Anda tidak dapat menghapus akun Anda sendiri.' });
+    return;
+  }
+
+  try {
+    await prisma.user.delete({ where: { id: req.params.id } });
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error('Delete user error:', err);
+    res.status(500).json({ error: 'Gagal menghapus pengguna.' });
+  }
+});
+
+// ================= STRUCTURE & QUIZ MANAGEMENT =================
+
+const updateStructureSchema = z.object({
+  nameId: z.string().min(2),
+  nameLatin: z.string().min(2),
+  boneType: z.string().min(2).optional(),
+  description: z.string().min(5),
+  clinicalNotes: z.string().min(3),
+  articulation: z.string().min(3),
+  modelUrl: z.string().url().optional().or(z.literal('')).nullable(),
+});
+
+router.put('/structures/:id', async (req, res) => {
+  const parsed = updateStructureSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data materi tidak valid.' });
+    return;
+  }
+
+  try {
+    const updated = await prisma.anatomicalStructure.update({
+      where: { id: req.params.id },
+      data: {
+        nameId: parsed.data.nameId.trim(),
+        nameLatin: parsed.data.nameLatin.trim(),
+        ...(parsed.data.boneType ? { boneType: parsed.data.boneType.trim() } : {}),
+        description: parsed.data.description.trim(),
+        clinicalNotes: parsed.data.clinicalNotes.trim(),
+        articulation: parsed.data.articulation.trim(),
+        modelUrl: parsed.data.modelUrl ? parsed.data.modelUrl.trim() : null,
+      },
+      include: { region: true, landmarks: true },
+    });
+
+    res.json({ structure: updated });
+  } catch (err) {
+    console.error('Update structure error:', err);
+    res.status(500).json({ error: 'Gagal memperbarui materi anatomi.' });
+  }
+});
+
+const createQuizSchema = z.object({
+  title: z.string().min(3, 'Judul kuis minimal 3 karakter'),
+  description: z.string().min(5, 'Deskripsi minimal 5 karakter'),
+  regionId: z.string().optional().nullable(),
+  durationMinutes: z.number().int().min(3).max(120).default(15),
+  isPublished: z.boolean().default(true),
+  questions: z
+    .array(
+      z.object({
+        questionType: z.enum(['IDENTIFY_3D', 'MCQ']),
+        promptText: z.string().min(5),
+        targetStructureId: z.string().optional().nullable(),
+        options: z.array(z.string()).optional(),
+        correctAnswer: z.string().min(1),
+        explanation: z.string().min(3),
+      })
+    )
+    .min(1, 'Minimal tambahkan 1 soal'),
+});
+
+router.post('/quizzes', async (req, res) => {
+  const parsed = createQuizSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data kuis tidak valid.' });
+    return;
+  }
+
+  try {
+    const quiz = await prisma.practicumQuiz.create({
+      data: {
+        title: parsed.data.title.trim(),
+        description: parsed.data.description.trim(),
+        regionId: parsed.data.regionId || null,
+        createdById: req.user!.userId,
+        durationMinutes: parsed.data.durationMinutes,
+        isPublished: parsed.data.isPublished,
+        questions: {
+          create: parsed.data.questions.map((q, index) => ({
+            questionType: q.questionType as QuestionType,
+            promptText: q.promptText.trim(),
+            targetStructureId: q.targetStructureId || null,
+            options: q.questionType === 'MCQ' ? q.options || [] : undefined,
+            correctAnswer: q.correctAnswer.trim(),
+            explanation: q.explanation.trim(),
+            sortOrder: index + 1,
+          })),
+        },
+      },
+      include: {
+        _count: { select: { questions: true } },
+      },
+    });
+
+    res.status(201).json({ quiz });
+  } catch (err) {
+    console.error('Create quiz error:', err);
+    res.status(500).json({ error: 'Gagal membuat paket kuis.' });
+  }
+});
+
+router.patch('/quizzes/:id/publish', async (req, res) => {
+  try {
+    const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Kuis tidak ditemukan.' });
+      return;
+    }
+
+    const updated = await prisma.practicumQuiz.update({
+      where: { id: existing.id },
+      data: { isPublished: !existing.isPublished },
+    });
+
+    res.json({ quiz: updated });
+  } catch (err) {
+    console.error('Toggle publish quiz error:', err);
+    res.status(500).json({ error: 'Gagal mengubah status publikasi.' });
+  }
+});
+
+router.delete('/quizzes/:id', async (req, res) => {
+  try {
+    await prisma.practicumQuiz.delete({ where: { id: req.params.id } });
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error('Delete quiz error:', err);
+    res.status(500).json({ error: 'Gagal menghapus kuis.' });
+  }
+});
+
+router.get('/export/grades', async (_req, res) => {
+  try {
+    const attempts = await prisma.quizAttempt.findMany({
+      orderBy: { completedAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            fullName: true,
+            identifierNumber: true,
+            email: true,
+            role: true,
+            classroom: { select: { name: true, code: true } },
+          },
+        },
+        quiz: { select: { title: true } },
+      },
+    });
+
+    const escapeCsv = (v: string | number | null | undefined) => {
+      const str = String(v ?? '');
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const header = ['NIM/ID', 'Nama', 'Peran', 'Kelas', 'Email', 'Kuis', 'Skor', 'Total Soal', 'Nilai (%)', 'Tanggal'];
+    const rows = attempts.map((a) => [
+      escapeCsv(a.user.identifierNumber),
+      escapeCsv(a.user.fullName),
+      escapeCsv(a.user.role),
+      escapeCsv(a.user.classroom ? `${a.user.classroom.name} (${a.user.classroom.code})` : 'Umum'),
+      escapeCsv(a.user.email),
+      escapeCsv(a.quiz.title),
+      a.score,
+      a.totalQuestions,
+      a.percentage,
+      escapeCsv(a.completedAt.toISOString()),
+    ]);
+
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="rekap-nilai-anatomica.csv"');
+    res.send(csv);
+  } catch (err) {
+    console.error('Export grades error:', err);
+    res.status(500).json({ error: 'Gagal mengekspor data nilai.' });
+  }
+});
+
+export default router;

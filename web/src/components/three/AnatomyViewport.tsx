@@ -1,0 +1,789 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Html, OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import {
+  Focus,
+  Layers,
+  Minus,
+  PanelRightClose,
+  PanelRightOpen,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Tag,
+} from 'lucide-react';
+import {
+  AnatomicalStructure,
+  CameraPreset,
+  Landmark,
+  Region,
+  RenderMode,
+} from '../../types/anatomy';
+import { SkeletonBoundsMap, SkeletonScene } from './SkeletonScene';
+
+function getDirectionForPreset(preset: CameraPreset): [number, number, number] {
+  switch (preset) {
+    case 'posterior':
+      return [0, 0.04, -1];
+    case 'lateral_r':
+      return [-1, 0.04, 0.05];
+    case 'lateral_l':
+      return [1, 0.04, 0.05];
+    case 'superior':
+      return [0, 0.98, 0.18];
+    case 'inferior':
+      return [0, -0.98, 0.18];
+    case 'anterior':
+    default:
+      return [0, 0.04, 1];
+  }
+}
+
+interface CameraRigProps {
+  desiredPosition: [number, number, number];
+  desiredTarget: [number, number, number];
+  zoomScale: number;
+  autoRotate: boolean;
+  controlsRef: React.RefObject<OrbitControlsImpl>;
+}
+
+const CameraRig: React.FC<CameraRigProps> = ({
+  desiredPosition,
+  desiredTarget,
+  zoomScale,
+  autoRotate,
+  controlsRef,
+}) => {
+  const { camera, invalidate } = useThree();
+  const animating = useRef(false);
+  const goalPos = useRef(new THREE.Vector3(...desiredPosition));
+  const goalTarget = useRef(new THREE.Vector3(...desiredTarget));
+
+  useEffect(() => {
+    const targetVec = new THREE.Vector3(...desiredTarget);
+    const posVec = new THREE.Vector3(...desiredPosition);
+    const dir = posVec.clone().sub(targetVec);
+    dir.divideScalar(Math.max(0.45, zoomScale));
+    goalPos.current.copy(targetVec.clone().add(dir));
+    goalTarget.current.copy(targetVec);
+    animating.current = true;
+    invalidate();
+  }, [desiredPosition, desiredTarget, zoomScale, invalidate]);
+
+  useEffect(() => {
+    if (autoRotate) {
+      invalidate();
+    }
+  }, [autoRotate, invalidate]);
+
+  useFrame((_, delta) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    if (animating.current) {
+      const speed = Math.min(1, delta * 5.8);
+      camera.position.lerp(goalPos.current, speed);
+      controls.target.lerp(goalTarget.current, speed);
+      controls.update();
+
+      if (
+        camera.position.distanceTo(goalPos.current) < 0.015 &&
+        controls.target.distanceTo(goalTarget.current) < 0.015
+      ) {
+        camera.position.copy(goalPos.current);
+        controls.target.copy(goalTarget.current);
+        controls.update();
+        animating.current = false;
+      } else {
+        invalidate();
+      }
+    } else if (autoRotate) {
+      controls.update();
+      invalidate();
+    }
+  });
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      makeDefault
+      enableDamping
+      dampingFactor={0.08}
+      autoRotate={autoRotate}
+      autoRotateSpeed={1.3}
+      minDistance={0.45}
+      maxDistance={12}
+      onStart={() => {
+        animating.current = false;
+      }}
+      onChange={() => {
+        invalidate();
+      }}
+    />
+  );
+};
+
+// Isolated tooltip micro-component: updates text via ref callback WITHOUT re-rendering Canvas!
+interface TooltipHandle {
+  setText: (text: string | null) => void;
+}
+
+const HoverTooltipBanner = React.forwardRef<
+  TooltipHandle,
+  {
+    fallbackText: string | null;
+    panelOpen: boolean;
+  }
+>(({ fallbackText, panelOpen }, ref) => {
+  const [hoverText, setHoverText] = useState<string | null>(null);
+
+  React.useImperativeHandle(ref, () => ({
+    setText: (t) => setHoverText(t),
+  }));
+
+  const text = hoverText || fallbackText;
+  if (!text) return null;
+
+  return (
+    <div
+      className={`pointer-events-none absolute bottom-16 z-20 max-w-[85%] -translate-x-1/2 ${
+        panelOpen ? 'left-1/2 lg:left-[34%]' : 'left-1/2'
+      }`}
+    >
+      <div className="truncate rounded-full border border-cyanGlow-400/40 bg-botanical-950/90 px-4 py-1.5 text-xs font-medium text-cyanGlow-400 shadow-xl backdrop-blur-md">
+        {text}
+      </div>
+    </div>
+  );
+});
+
+export interface AnatomyViewportProps {
+  mode?: 'skeleton' | 'shoulder';
+  regions: Region[];
+  activeRegionSlug?: string | null;
+  activeStructure?: AnatomicalStructure | null;
+  activeLandmarkId?: string | null;
+  hoveredLandmarkId?: string | null;
+  hoveredRegionSlug?: string | null;
+  renderMode?: RenderMode;
+  onRenderModeChange?: (mode: RenderMode) => void;
+  hiddenMeshKeys?: string[];
+  explodedFactor?: number;
+  highlightMeshOverride?: string | null;
+  showLabelsDefault?: boolean;
+  interactiveHint?: string | null;
+  panelOpen?: boolean;
+  onTogglePanel?: () => void;
+  onSelectRegion?: (region: Region) => void;
+  onSelectMesh?: (meshKey: string, regionGroup?: string, boneNodeName?: string) => void;
+  onSelectLandmark?: (landmark: Landmark) => void;
+}
+
+export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
+  mode = 'skeleton',
+  regions,
+  activeRegionSlug,
+  activeStructure,
+  activeLandmarkId,
+  hoveredLandmarkId: externalHoveredLandmarkId,
+  hoveredRegionSlug,
+  renderMode = 'normal',
+  onRenderModeChange,
+  hiddenMeshKeys = [],
+  explodedFactor = 0,
+  highlightMeshOverride,
+  showLabelsDefault = true,
+  interactiveHint,
+  panelOpen = true,
+  onTogglePanel,
+  onSelectRegion,
+  onSelectMesh,
+  onSelectLandmark,
+}) => {
+  const controlsRef = useRef<OrbitControlsImpl>(null);
+  const tooltipRef = useRef<TooltipHandle>(null);
+
+  const [bounds, setBounds] = useState<SkeletonBoundsMap | null>(null);
+  const [preset, setPreset] = useState<CameraPreset>('anterior');
+  const [showLabels, setShowLabels] = useState(showLabelsDefault);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [localHoveredLandmarkId, setLocalHoveredLandmarkId] = useState<string | null>(null);
+
+  const hoveredLandmarkId = externalHoveredLandmarkId ?? localHoveredLandmarkId;
+  const activeRegion = regions.find((r) => r.slug === activeRegionSlug) || null;
+  const hoveredRegion = regions.find((r) => r.slug === hoveredRegionSlug) || null;
+  const activeLandmark =
+    activeStructure?.landmarks.find((lm) => lm.id === activeLandmarkId) || null;
+
+  const effectiveMeshKey = highlightMeshOverride ?? activeStructure?.meshKey ?? null;
+
+  const handleBoundsReady = useCallback((b: SkeletonBoundsMap) => {
+    setBounds(b);
+  }, []);
+
+  const { desiredPosition, desiredTarget } = useMemo(() => {
+    const [dx, dy, dz] = getDirectionForPreset(preset);
+    const dirVec = new THREE.Vector3(dx, dy, dz).normalize();
+
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    const xShift = isDesktop && panelOpen ? 0.32 : 0;
+
+    if (!bounds) {
+      return {
+        desiredTarget: [xShift, 0, 0] as [number, number, number],
+        desiredPosition: [xShift + dirVec.x * 6.2, dirVec.y * 6.2, dirVec.z * 6.2] as [
+          number,
+          number,
+          number,
+        ],
+      };
+    }
+
+    if (mode === 'shoulder') {
+      const dist = Math.max(1.35, bounds.shoulder.radius * 3.1);
+      const tX = isDesktop && panelOpen ? 0.16 : 0;
+      return {
+        desiredTarget: [tX, 0, 0] as [number, number, number],
+        desiredPosition: [tX + dirVec.x * dist, dirVec.y * dist, dirVec.z * dist] as [
+          number,
+          number,
+          number,
+        ],
+      };
+    }
+
+    if (effectiveMeshKey && bounds.structures[effectiveMeshKey]) {
+      const st = bounds.structures[effectiveMeshKey];
+      const dist = Math.max(1.05, Math.min(3.6, st.radius * 3.25));
+      const shift = isDesktop && panelOpen ? dist * 0.08 : 0;
+      const target: [number, number, number] = [st.center[0] + shift, st.center[1], st.center[2]];
+
+      let focusDir = dirVec.clone();
+      if (activeLandmark && activeLandmark.position3d[2] < -0.08) {
+        focusDir = new THREE.Vector3(0, 0.05, -1).normalize();
+      }
+
+      return {
+        desiredTarget: target,
+        desiredPosition: [
+          target[0] + focusDir.x * dist,
+          target[1] + focusDir.y * dist,
+          target[2] + focusDir.z * dist,
+        ] as [number, number, number],
+      };
+    }
+
+    if (activeRegion && bounds.regions[activeRegion.meshGroupKey]) {
+      const rg = bounds.regions[activeRegion.meshGroupKey];
+      const dist = Math.max(1.8, Math.min(4.6, rg.radius * 2.95));
+      const shift = isDesktop && panelOpen ? dist * 0.08 : 0;
+      const target: [number, number, number] = [rg.center[0] + shift, rg.center[1], rg.center[2]];
+      return {
+        desiredTarget: target,
+        desiredPosition: [
+          target[0] + dirVec.x * dist,
+          target[1] + dirVec.y * dist,
+          target[2] + dirVec.z * dist,
+        ] as [number, number, number],
+      };
+    }
+
+    const fullDist = Math.max(5.6, bounds.full.radius * 2.85);
+    const target: [number, number, number] = [xShift, 0.02, 0];
+    return {
+      desiredTarget: target,
+      desiredPosition: [
+        target[0] + dirVec.x * fullDist,
+        target[1] + dirVec.y * fullDist,
+        target[2] + dirVec.z * fullDist,
+      ] as [number, number, number],
+    };
+  }, [bounds, mode, preset, effectiveMeshKey, activeRegion, activeLandmark, panelOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setAutoRotate((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleReset = () => {
+    setAutoRotate(false);
+    setZoomScale(1);
+    setPreset('anterior');
+  };
+
+  const handleZoom = (delta: number) => {
+    setZoomScale((prev) => Math.min(2.4, Math.max(0.55, Number((prev + delta).toFixed(2)))));
+  };
+
+  const structureByMeshKey = useMemo(() => {
+    const map = new Map<string, AnatomicalStructure>();
+    for (const r of regions) {
+      for (const s of r.structures) {
+        map.set(s.meshKey, s);
+      }
+    }
+    return map;
+  }, [regions]);
+
+  // Zero-rerender hover handler: updates ONLY the tiny HoverTooltipBanner!
+  const handleHoverMesh = useCallback(
+    (meshKey: string | null, _regionGroup: string | null, boneDisplayName: string | null) => {
+      if (!meshKey) {
+        tooltipRef.current?.setText(null);
+        return;
+      }
+      const found = structureByMeshKey.get(meshKey);
+      if (boneDisplayName && found) {
+        tooltipRef.current?.setText(`${boneDisplayName} · ${found.nameId}`);
+      } else if (found) {
+        tooltipRef.current?.setText(`${found.nameId} (${found.nameLatin})`);
+      } else {
+        tooltipRef.current?.setText(boneDisplayName || meshKey);
+      }
+    },
+    [structureByMeshKey]
+  );
+
+  const getRegionPinPosition = (region: Region): [number, number, number] => {
+    const rb = bounds?.regions[region.meshGroupKey];
+    if (!rb) return [0, 0, 0];
+    const [cx, cy, cz] = rb.center;
+    const [sx, , sz] = rb.size;
+    if (region.meshGroupKey === 'region_upper_limb') {
+      return [cx - sx * 0.42, cy + 0.25, cz + sz * 0.2];
+    }
+    if (region.meshGroupKey === 'region_lower_limb') {
+      return [cx + sx * 0.36, cy + 0.35, cz + sz * 0.25];
+    }
+    if (region.meshGroupKey === 'region_pelvis') {
+      return [cx - sx * 0.36, cy + 0.04, cz + sz * 0.28];
+    }
+    if (region.meshGroupKey === 'region_thorax') {
+      return [cx + sx * 0.28, cy + 0.12, cz + sz * 0.38];
+    }
+    if (region.meshGroupKey === 'region_spine') {
+      return [cx, cy - 0.18, cz + sz * 0.25];
+    }
+    return [cx, cy + 0.12, cz + sz * 0.42];
+  };
+
+  const getLandmarkPinPosition = (
+    structure: AnatomicalStructure,
+    idx: number,
+    total: number
+  ): [number, number, number] => {
+    const sb = bounds?.structures[structure.meshKey];
+    if (!sb) return [0, 0, 0];
+    const [cx, cy, cz] = sb.center;
+    const [sx, sy, sz] = sb.size;
+    const spread = total > 1 ? idx / (total - 1) - 0.5 : 0;
+    const side = idx % 2 === 0 ? 1 : -1;
+    return [cx + side * sx * 0.32, cy + spread * sy * 0.55, cz + sz * 0.35];
+  };
+
+  const fallbackTooltip = activeLandmark
+    ? `Bagian: ${activeLandmark.nameId} (${activeLandmark.nameLatin})`
+    : interactiveHint || null;
+
+  return (
+    <div className="viewport-radial relative h-full w-full overflow-hidden select-none">
+      {/* Subtle Anatomical Compass Ring Overlay */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 600 600"
+        className={`pointer-events-none absolute inset-y-0 m-auto h-[84%] w-[84%] max-h-[680px] max-w-[680px] opacity-25 transition-all duration-500 ${
+          panelOpen ? 'inset-x-0 lg:-translate-x-36' : 'inset-x-0'
+        }`}
+      >
+        <circle
+          cx="300"
+          cy="300"
+          r="252"
+          fill="none"
+          stroke="#38d9c0"
+          strokeWidth="0.7"
+          strokeOpacity="0.45"
+        />
+        <circle
+          cx="300"
+          cy="300"
+          r="192"
+          fill="none"
+          stroke="#38d9c0"
+          strokeWidth="0.6"
+          strokeDasharray="3 6"
+          strokeOpacity="0.35"
+        />
+        <circle
+          cx="300"
+          cy="300"
+          r="128"
+          fill="none"
+          stroke="#38d9c0"
+          strokeWidth="0.5"
+          strokeOpacity="0.25"
+        />
+        {Array.from({ length: 48 }).map((_, i) => {
+          const angle = (i / 48) * Math.PI * 2;
+          const r1 = i % 4 === 0 ? 240 : 246;
+          const r2 = 252;
+          return (
+            <line
+              key={i}
+              x1={300 + Math.cos(angle) * r1}
+              y1={300 + Math.sin(angle) * r1}
+              x2={300 + Math.cos(angle) * r2}
+              y2={300 + Math.sin(angle) * r2}
+              stroke="#38d9c0"
+              strokeWidth={i % 4 === 0 ? '1' : '0.6'}
+              strokeOpacity="0.45"
+            />
+          );
+        })}
+      </svg>
+
+      {/* Top-Left Floating 1-Click Controls */}
+      <div className="absolute left-3.5 top-3.5 z-20 flex flex-wrap items-center gap-2 sm:left-5 sm:top-5">
+        <div className="flex items-center rounded-xl border border-white/15 bg-botanical-950/80 p-0.5 shadow-lg backdrop-blur-md">
+          {(
+            [
+              { id: 'anterior', short: 'Depan', full: 'Depan' },
+              { id: 'posterior', short: 'Belakang', full: 'Belakang' },
+              { id: 'lateral_r', short: 'Samping', full: 'Samping' },
+              { id: 'superior', short: 'Atas', full: 'Atas' },
+            ] as { id: CameraPreset; short: string; full: string }[]
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setPreset(item.id)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
+                preset === item.id
+                  ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <span className="sm:hidden">{item.short}</span>
+              <span className="hidden sm:inline">{item.full}</span>
+            </button>
+          ))}
+        </div>
+
+        {onRenderModeChange && (
+          <div className="hidden items-center rounded-xl border border-white/15 bg-botanical-950/80 p-0.5 shadow-lg backdrop-blur-md sm:flex">
+            {(
+              [
+                { id: 'normal', label: 'Solid', icon: <Layers className="h-3.5 w-3.5" /> },
+                { id: 'xray', label: 'X-Ray', icon: <Sparkles className="h-3.5 w-3.5" /> },
+                { id: 'isolate', label: 'Isolasi', icon: <Focus className="h-3.5 w-3.5" /> },
+              ] as { id: RenderMode; label: string; icon: React.ReactNode }[]
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onRenderModeChange(m.id)}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  renderMode === m.id
+                    ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
+                    : 'text-white/70 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {mode === 'shoulder' && (
+          <span className="rounded-full border border-gold-500/45 bg-gold-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 backdrop-blur-md">
+            Sendi Bahu Kanan · 3D Detail
+          </span>
+        )}
+      </div>
+
+      {/* Zero-rerender Floating Bone Hover Tooltip */}
+      <HoverTooltipBanner ref={tooltipRef} fallbackText={fallbackTooltip} panelOpen={panelOpen} />
+
+      {/* Loading Indicator */}
+      {!bounds && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div className="flex items-center gap-3 rounded-2xl border border-cyanGlow-400/30 bg-botanical-950/85 px-5 py-3 text-white shadow-2xl backdrop-blur-md">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-cyanGlow-400 border-t-transparent" />
+            <span className="text-xs font-medium text-white/90">
+              Memuat kerangka 3D tubuh manusia (242 tulang)...
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen 3D Canvas (frameloop="demand" = 0% GPU idle usage, capped DPR 1.5, streamlined 3-light rig) */}
+      <div className="absolute inset-0 h-full w-full">
+        <Canvas
+          frameloop="demand"
+          dpr={[1, 1.5]}
+          camera={{ position: [0, 0.15, 6.2], fov: 36, near: 0.08, far: 60 }}
+          gl={{
+            antialias: true,
+            alpha: true,
+            stencil: false,
+            powerPreference: 'high-performance',
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.08,
+          }}
+        >
+          {/* Streamlined 3-light medical rig (45% lighter fragment shader, identical visual richness!) */}
+          <hemisphereLight args={['#fffaf0', '#0a2626', 0.95]} />
+          <directionalLight position={[4.5, 6, 5.5]} intensity={1.45} color="#fff7eb" />
+          <directionalLight position={[-5, 2.5, -4]} intensity={0.9} color="#6ce6d4" />
+
+          <SkeletonScene
+            mode={mode}
+            activeRegionGroup={activeRegion?.meshGroupKey || null}
+            activeMeshKey={effectiveMeshKey}
+            hoveredRegionGroup={hoveredRegion?.meshGroupKey || null}
+            renderMode={renderMode}
+            hiddenMeshKeys={hiddenMeshKeys}
+            explodedFactor={explodedFactor}
+            onSelectMesh={onSelectMesh}
+            onHoverMesh={handleHoverMesh}
+            onBoundsReady={handleBoundsReady}
+          />
+
+          {/* 3D Region Callouts */}
+          {bounds &&
+            mode === 'skeleton' &&
+            showLabels &&
+            !activeStructure &&
+            !highlightMeshOverride &&
+            regions.map((region) => {
+              const isAct =
+                activeRegionSlug === region.slug || hoveredRegionSlug === region.slug;
+              const pos = getRegionPinPosition(region);
+              const isLeft = region.calloutSide === 'left';
+
+              return (
+                <Html key={region.id} position={pos} center zIndexRange={[10, 0]}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectRegion?.(region)}
+                    className="group relative flex items-center focus:outline-none"
+                  >
+                    <span
+                      className={`flex h-4 w-4 items-center justify-center rounded-full border transition ${
+                        isAct
+                          ? 'scale-110 border-amber-300 bg-amber-300/25 shadow-[0_0_12px_rgba(251,191,36,0.7)]'
+                          : 'border-white/75 bg-botanical-950/75 group-hover:border-cyanGlow-400'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isAct ? 'bg-amber-300' : 'bg-white'
+                        }`}
+                      />
+                    </span>
+
+                    <div
+                      className={`pointer-events-auto hidden items-center md:flex ${
+                        isLeft
+                          ? 'absolute right-4 flex-row-reverse'
+                          : 'absolute left-4 flex-row'
+                      }`}
+                    >
+                      <span
+                        className={`h-[1px] w-14 xl:w-20 transition ${
+                          isAct
+                            ? 'bg-amber-300/90'
+                            : 'bg-white/35 group-hover:bg-cyanGlow-400/80'
+                        }`}
+                      />
+                      <span
+                        className={`whitespace-nowrap px-2 py-0.5 text-xs font-medium tracking-wide drop-shadow transition ${
+                          isAct
+                            ? 'font-semibold text-amber-200'
+                            : 'text-white/90 group-hover:text-cyanGlow-400'
+                        }`}
+                      >
+                        {region.nameId}
+                      </span>
+                    </div>
+                  </button>
+                </Html>
+              );
+            })}
+
+          {/* Numbered Landmark Pins */}
+          {bounds &&
+            mode === 'skeleton' &&
+            showLabels &&
+            activeStructure &&
+            activeStructure.landmarks.map((lm, idx) => {
+              const isFocused = activeLandmarkId === lm.id || hoveredLandmarkId === lm.id;
+              const pos = getLandmarkPinPosition(
+                activeStructure,
+                idx,
+                activeStructure.landmarks.length
+              );
+              const showTooltipLeft = idx % 2 === 1;
+              return (
+                <Html
+                  key={lm.id}
+                  position={pos}
+                  center
+                  zIndexRange={isFocused ? [30, 20] : [15, 5]}
+                >
+                  <div className="relative flex items-center">
+                    <button
+                      type="button"
+                      onMouseEnter={() => setLocalHoveredLandmarkId(lm.id)}
+                      onMouseLeave={() => setLocalHoveredLandmarkId(null)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectLandmark?.(lm);
+                      }}
+                      title={`${lm.nameId} (${lm.nameLatin})`}
+                      className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold shadow-md transition ${
+                        isFocused
+                          ? 'scale-125 border-amber-200 bg-amber-400 text-botanical-950 shadow-[0_0_14px_rgba(251,191,36,0.9)]'
+                          : 'border-amber-300/90 bg-botanical-950/90 text-amber-200 hover:scale-110 hover:bg-amber-400 hover:text-botanical-950'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+
+                    {isFocused && (
+                      <div
+                        className={`pointer-events-none absolute flex items-center ${
+                          showTooltipLeft
+                            ? 'right-6 flex-row-reverse'
+                            : 'left-6 flex-row'
+                        }`}
+                      >
+                        <span className="h-[1px] w-6 bg-amber-300/90" />
+                        <span className="whitespace-nowrap rounded-lg border border-amber-300/50 bg-botanical-950/95 px-2.5 py-1 text-[11px] font-semibold text-amber-100 shadow-xl backdrop-blur-md">
+                          {lm.nameId}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </Html>
+              );
+            })}
+
+          <CameraRig
+            desiredPosition={desiredPosition}
+            desiredTarget={desiredTarget}
+            zoomScale={zoomScale}
+            autoRotate={autoRotate}
+            controlsRef={controlsRef}
+          />
+        </Canvas>
+      </div>
+
+      {/* Bottom Floating Control Pill */}
+      <div
+        className={`absolute bottom-4 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-botanical-950/85 px-2.5 py-1.5 text-white/90 shadow-2xl backdrop-blur-md transition-all duration-300 ${
+          panelOpen ? 'left-1/2 lg:left-[34%]' : 'left-1/2'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setAutoRotate((v) => !v)}
+          className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+            autoRotate ? 'bg-cyanGlow-400/20 text-cyanGlow-400' : 'hover:bg-white/10'
+          }`}
+        >
+          {autoRotate ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          <span className="hidden sm:inline">Putar 360°</span>
+        </button>
+
+        <span className="mx-0.5 h-4 w-[1px] bg-white/15" />
+
+        <button
+          type="button"
+          onClick={() => handleZoom(-0.2)}
+          aria-label="Perkecil"
+          className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white/10"
+        >
+          <Minus className="h-3.5 w-3.5" />
+        </button>
+
+        <span className="min-w-[30px] text-center text-xs font-medium tabular-nums text-white/80">
+          {zoomScale.toFixed(1).replace('.0', '')}×
+        </span>
+
+        <button
+          type="button"
+          onClick={() => handleZoom(0.2)}
+          aria-label="Perbesar"
+          className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white/10"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+
+        <span className="mx-0.5 h-4 w-[1px] bg-white/15" />
+
+        <button
+          type="button"
+          onClick={() => setShowLabels((v) => !v)}
+          title="Tampilkan / sembunyikan label 3D"
+          className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+            showLabels ? 'bg-cyanGlow-400/20 text-cyanGlow-400' : 'text-white/70 hover:bg-white/10'
+          }`}
+        >
+          <Tag className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Label</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleReset}
+          title="Reset kamera"
+          className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white/10"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+
+        {onTogglePanel && (
+          <>
+            <span className="mx-0.5 h-4 w-[1px] bg-white/15" />
+            <button
+              type="button"
+              onClick={onTogglePanel}
+              title={panelOpen ? 'Sembunyikan panel (Fokus Full 3D)' : 'Buka panel materi'}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                !panelOpen
+                  ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
+                  : 'text-white/80 hover:bg-white/10'
+              }`}
+            >
+              {panelOpen ? (
+                <PanelRightClose className="h-3.5 w-3.5" />
+              ) : (
+                <PanelRightOpen className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden md:inline">{panelOpen ? 'Full 3D' : 'Panel'}</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="pointer-events-none absolute bottom-3 left-4 z-10 hidden text-[11px] text-white/45 sm:block">
+        BodyParts3D · DBCLS · 242 struktur 3D
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  GENERAL
+  LECTURER
+}
+
+enum StudyStatus {
+  UNSEEN
+  VIEWED
+  MASTERED
+}
+
+enum QuestionType {
+  IDENTIFY_3D
+  MCQ
+}
+
+model User {
+  id               String              @id @default(uuid())
+  email            String              @unique
+  passwordHash     String              @map("password_hash")
+  fullName         String              @map("full_name")
+  role             UserRole            @default(STUDENT)
+  isActive         Boolean             @default(true) @map("is_active")
+  identifierNumber String              @map("identifier_number")
+  institution      String              @default("Belajar Mandiri")
+  cohort           String?
+  classroomId      String?             @map("classroom_id")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  classroom        Classroom?          @relation("ClassroomMembers", fields: [classroomId], references: [id], onDelete: SetNull)
+  createdClasses   Classroom[]         @relation("ClassroomCreator")
+  studyProgress    UserStudyProgress[]
+  createdQuizzes   PracticumQuiz[]     @relation("QuizCreator")
+  quizAttempts     QuizAttempt[]
+
+  @@map("users")
+}
+
+model Classroom {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique
+  description String   @default("")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String   @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  createdBy   User     @relation("ClassroomCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members     User[]   @relation("ClassroomMembers")
+
+  @@map("classrooms")
+}
+
+model Region {
+  id                  String                @id @default(uuid())
+  slug                String                @unique
+  nameId              String                @map("name_id")
+  nameLatin           String                @map("name_latin")
+  category            String                @default("OSTEOLOGI")
+  description         String
+  totalEntriesDisplay Int                   @default(0) @map("total_entries_display")
+  sortOrder           Int                   @default(0) @map("sort_order")
+  meshGroupKey        String                @unique @map("mesh_group_key")
+  cameraPosition      Json                  @map("camera_position")
+  cameraTarget        Json                  @map("camera_target")
+  calloutPosition     Json                  @map("callout_position")
+  calloutSide         String                @default("left") @map("callout_side")
+
+  structures          AnatomicalStructure[]
+  quizzes             PracticumQuiz[]
+
+  @@map("regions")
+}
+
+model AnatomicalStructure {
+  id                String              @id @default(uuid())
+  regionId          String              @map("region_id")
+  slug              String              @unique
+  nameId            String              @map("name_id")
+  nameLatin         String              @map("name_latin")
+  boneType          String              @default("Os longum") @map("bone_type")
+  side              String              @default("Bilaterale")
+  description       String
+  clinicalNotes     String              @map("clinical_notes")
+  articulation      String
+  meshKey           String              @unique @map("mesh_key")
+  modelUrl          String?             @map("model_url")
+  cameraPosition    Json                @map("camera_position")
+  cameraTarget      Json                @map("camera_target")
+  isFeaturedComplex Boolean             @default(false) @map("is_featured_complex")
+  sortOrder         Int                 @default(0) @map("sort_order")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  region            Region              @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  landmarks         Landmark[]
+  studyProgress     UserStudyProgress[]
+  quizQuestions     QuizQuestion[]
+
+  @@map("anatomical_structures")
+}
+
+model Landmark {
+  id          String              @id @default(uuid())
+  structureId String              @map("structure_id")
+  nameId      String              @map("name_id")
+  nameLatin   String              @map("name_latin")
+  description String
+  position3d  Json                @map("position_3d")
+
+  structure   AnatomicalStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+
+  @@map("landmarks")
+}
+
+model UserStudyProgress {
+  id            String              @id @default(uuid())
+  userId        String              @map("user_id")
+  structureId   String              @map("structure_id")
+  status        StudyStatus         @default(VIEWED)
+  isBookmarked  Boolean             @default(false) @map("is_bookmarked")
+  personalNotes String              @default("") @map("personal_notes")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  structure     AnatomicalStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, structureId])
+  @@map("user_study_progress")
+}
+
+model PracticumQuiz {
+  id              String         @id @default(uuid())
+  title           String
+  description     String
+  regionId        String?        @map("region_id")
+  createdById     String         @map("created_by_id")
+  durationMinutes Int            @default(15) @map("duration_minutes")
+  isPublished     Boolean        @default(true) @map("is_published")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  region          Region?        @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  createdBy       User           @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  questions       QuizQuestion[]
+  attempts        QuizAttempt[]
+
+  @@map("practicum_quizzes")
+}
+
+model QuizQuestion {
+  id                String               @id @default(uuid())
+  quizId            String               @map("quiz_id")
+  questionType      QuestionType         @default(IDENTIFY_3D) @map("question_type")
+  promptText        String               @map("prompt_text")
+  targetStructureId String?              @map("target_structure_id")
+  options           Json?
+  correctAnswer     String               @map("correct_answer")
+  explanation       String
+  sortOrder         Int                  @default(0) @map("sort_order")
+
+  quiz              PracticumQuiz        @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  targetStructure   AnatomicalStructure? @relation(fields: [targetStructureId], references: [id], onDelete: SetNull)
+
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id             String        @id @default(uuid())
+  quizId         String        @map("quiz_id")
+  userId         String        @map("user_id")
+  score          Int
+  totalQuestions Int           @map("total_questions")
+  percentage     Float
+  answers        Json
+  completedAt    DateTime      @default(now()) @map("completed_at")
+
+  quiz           PracticumQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("quiz_attempts")
+}
