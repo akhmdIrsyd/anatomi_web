@@ -1,200 +1,295 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
+  CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   Focus,
   Layers,
-  RotateCcw,
+  Loader2,
+  NotebookPen,
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { Region, RenderMode } from '../types/anatomy';
+import { AnatomicalStructure, Region, RenderMode } from '../types/anatomy';
 import { AnatomyViewport } from '../components/three/AnatomyViewport';
 import { apiRequest } from '../lib/api';
+import {
+  EPITOME_CLAVICLE_15,
+  EPITOME_HUMERUS_27,
+  EPITOME_SCAPULA_27,
+  EPITOME_SHOULDER_69,
+  EPITOME_SHOULDER_COPY,
+} from '../data/epitomeCatalog';
 
 interface StudioViewProps {
   regions: Region[];
-  onRefreshAtlas: () => Promise<void>;
+  onRefreshAtlas?: () => Promise<void>;
 }
 
-const STUDIO_SINGLE_PRESETS = [
-  { meshKey: null, label: 'Rangka Utuh' },
-  { meshKey: 'scapula_r', label: 'Belikat (Scapula)' },
-  { meshKey: 'clavicle_r', label: 'Selangka (Clavicula)' },
-  { meshKey: 'humerus_r', label: 'Lengan Atas' },
-  { meshKey: 'cranium', label: 'Tengkorak' },
-  { meshKey: 'femur_l', label: 'Tulang Paha' },
+type StudioPresetId = 'shoulder_all' | 'scapula' | 'clavicle' | 'humerus' | 'full';
+
+const STUDIO_PRESETS: Array<{
+  id: StudioPresetId;
+  label: string;
+  subtitle: string;
+  onlyMeshKey: string | null;
+  isShoulderMode?: boolean;
+}> = [
+  {
+    id: 'shoulder_all',
+    label: 'Bahu kanan',
+    subtitle: '3 tulang · 69 penanda',
+    onlyMeshKey: null,
+    isShoulderMode: true,
+  },
+  {
+    id: 'scapula',
+    label: 'Scapula dextra',
+    subtitle: '27 penanda · 6 insersi',
+    onlyMeshKey: 'scapula_r',
+  },
+  {
+    id: 'clavicle',
+    label: 'Clavicula dextra',
+    subtitle: '15 penanda · 5 otot',
+    onlyMeshKey: 'clavicle_r',
+  },
+  {
+    id: 'humerus',
+    label: 'Humerus dexter',
+    subtitle: '27 penanda · 3 faset',
+    onlyMeshKey: 'humerus_r',
+  },
+  {
+    id: 'full',
+    label: 'Rangka utuh',
+    subtitle: '6 regio · 199 entri',
+    onlyMeshKey: null,
+  },
 ];
 
 export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas }) => {
   const allStructures = useMemo(() => regions.flatMap((r) => r.structures), [regions]);
-  const [onlyMeshKey, setOnlyMeshKey] = useState<string | null>(null);
-  const [selectedStructureId, setSelectedStructureId] = useState<string | null>(
-    allStructures[0]?.id || null
-  );
-  const [renderMode, setRenderMode] = useState<RenderMode>('normal');
-  const [showCartilage, setShowCartilage] = useState(true);
-  const [sideLight, setSideLight] = useState(false);
-  const [hiddenMeshKeys, setHiddenMeshKeys] = useState<string[]>([]);
-  const [noteText, setNoteText] = useState('');
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+
   const [panelOpen, setPanelOpen] = useState(true);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
 
-  const skipAutoSaveRef = useRef(true);
-  const selectedStructure = useMemo(
-    () => allStructures.find((s) => s.id === selectedStructureId) || null,
-    [allStructures, selectedStructureId]
+  const [presetId, setPresetId] = useState<StudioPresetId>('shoulder_all');
+  const [renderMode, setRenderMode] = useState<RenderMode>('normal');
+  const [showCartilage, setShowCartilage] = useState(true);
+  const [sideLight, setSideLight] = useState(true);
+  const [explodedFactor, setExplodedFactor] = useState(0);
+  const [hiddenMeshKeys, setHiddenMeshKeys] = useState<string[]>([]);
+  const [selectedStructure, setSelectedStructure] = useState<AnatomicalStructure | null>(
+    allStructures.find((s) => s.meshKey === 'scapula_r') || allStructures[0] || null
   );
 
+  // Personal notes synced to PostgreSQL
+  const [notes, setNotes] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const currentPreset = STUDIO_PRESETS.find((p) => p.id === presetId) || STUDIO_PRESETS[0];
+
+  const studioLandmarks = useMemo(() => {
+    if (presetId === 'scapula') return EPITOME_SCAPULA_27;
+    if (presetId === 'clavicle') return EPITOME_CLAVICLE_15;
+    if (presetId === 'humerus') return EPITOME_HUMERUS_27;
+    if (presetId === 'shoulder_all') return EPITOME_SHOULDER_69;
+    return [];
+  }, [presetId]);
+
+  const [selectedLmIdx, setSelectedLmIdx] = useState<number>(0);
+
   useEffect(() => {
-    skipAutoSaveRef.current = true;
-    setNoteText(selectedStructure?.userProgress?.personalNotes || '');
-    setSaveState('idle');
-  }, [selectedStructure?.id]);
+    setSelectedLmIdx(0);
+  }, [presetId]);
 
   useEffect(() => {
     if (!selectedStructure) return;
-    if (skipAutoSaveRef.current) {
-      skipAutoSaveRef.current = false;
-      return;
+    setNotes(selectedStructure.userProgress?.personalNotes || '');
+  }, [selectedStructure]);
+
+  const persistNote = async (structureId: string, value: string) => {
+    setSavingNote(true);
+    try {
+      await apiRequest(`/progress/${structureId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ personalNotes: value }),
+      });
+      void onRefreshAtlas?.();
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 1800);
+    } finally {
+      setSavingNote(false);
     }
-    const existing = selectedStructure.userProgress?.personalNotes || '';
-    if (noteText === existing) return;
+  };
 
-    setSaveState('saving');
-    const timer = window.setTimeout(async () => {
-      try {
-        await apiRequest(`/progress/${selectedStructure.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ personalNotes: noteText }),
-        });
-        await onRefreshAtlas();
-        setSaveState('saved');
-      } catch {
-        setSaveState('idle');
-      }
-    }, 700);
+  const handleNotesChange = (val: string) => {
+    setNotes(val);
+    if (!selectedStructure) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    const sid = selectedStructure.id;
+    saveTimerRef.current = window.setTimeout(() => {
+      persistNote(sid, val);
+    }, 650);
+  };
 
-    return () => window.clearTimeout(timer);
-  }, [noteText, selectedStructure, onRefreshAtlas]);
-
-  const toggleHideMesh = (meshKey: string) => {
+  const toggleVisibility = (meshKey: string) => {
     setHiddenMeshKeys((prev) =>
       prev.includes(meshKey) ? prev.filter((k) => k !== meshKey) : [...prev, meshKey]
     );
   };
 
-  const handlePickStudioPreset = (meshKey: string | null) => {
-    setOnlyMeshKey(meshKey);
-    if (meshKey) {
-      const found = allStructures.find((s) => s.meshKey === meshKey);
-      if (found) setSelectedStructureId(found.id);
-    }
-  };
+  const activeLandmark = studioLandmarks[selectedLmIdx] || null;
 
   return (
-    <div className="relative h-[calc(100dvh-3.5rem)] w-full overflow-hidden sm:h-[calc(100vh-4rem)]">
-      {/* FULL-SCREEN 3D STAGE */}
-      <div className="absolute inset-0 h-full w-full">
-        <AnatomyViewport
-          mode="skeleton"
-          onlyMeshKey={onlyMeshKey}
-          showCartilage={showCartilage}
-          onToggleCartilage={() => setShowCartilage((v) => !v)}
-          sideLight={sideLight}
-          onToggleSideLight={() => setSideLight((v) => !v)}
-          regions={regions}
-          activeStructure={onlyMeshKey ? null : selectedStructure}
-          renderMode={renderMode}
-          onRenderModeChange={setRenderMode}
-          hiddenMeshKeys={onlyMeshKey ? [] : hiddenMeshKeys}
-          panelOpen={panelOpen}
-          mobileSheetExpanded={mobileSheetExpanded}
-          onTogglePanel={() => setPanelOpen((v) => !v)}
-          onSelectMesh={(meshKey) => {
-            const found = allStructures.find((s) => s.meshKey === meshKey);
-            if (found) {
-              setSelectedStructureId(found.id);
-              setPanelOpen(true);
-            }
-          }}
-        />
-      </div>
+    <div className="relative h-[calc(100dvh-3.5rem)] w-full overflow-hidden bg-botanical-950 sm:h-[calc(100vh-4rem)]">
+      <AnatomyViewport
+        mode={currentPreset.isShoulderMode ? 'shoulder' : 'skeleton'}
+        onlyMeshKey={currentPreset.onlyMeshKey}
+        showCartilage={showCartilage}
+        onToggleCartilage={() => setShowCartilage((prev) => !prev)}
+        sideLight={sideLight}
+        onToggleSideLight={() => setSideLight((prev) => !prev)}
+        regions={regions}
+        activeStructure={presetId === 'full' ? selectedStructure : null}
+        renderMode={renderMode}
+        onRenderModeChange={setRenderMode}
+        hiddenMeshKeys={hiddenMeshKeys}
+        explodedFactor={currentPreset.isShoulderMode ? explodedFactor : 0}
+        showLabelsDefault={false}
+        panelOpen={panelOpen}
+        mobileSheetExpanded={mobileSheetExpanded}
+        onTogglePanel={() => setPanelOpen((prev) => !prev)}
+        onSelectMesh={(meshKey) => {
+          const found = allStructures.find((s) => s.meshKey === meshKey);
+          if (found) setSelectedStructure(found);
+          setPanelOpen(true);
+        }}
+        interactiveHint={`Studio 3D · ${currentPreset.label} (${currentPreset.subtitle})`}
+      />
 
-      {/* FLOATING GLASS STUDIO DRAWER */}
-      {panelOpen && (
-        <aside
-          className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[395px] ${
-            mobileSheetExpanded ? 'max-h-[48dvh]' : 'max-h-[52px] lg:max-h-none'
-          }`}
+      {/* FLOATING STUDIO 3D DRAWER */}
+      <aside
+        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-200/90 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[410px] lg:rounded-3xl ${
+          panelOpen
+            ? mobileSheetExpanded
+              ? 'h-[62dvh] lg:h-auto lg:translate-x-0 lg:opacity-100'
+              : 'h-[92px] lg:h-auto lg:translate-x-0 lg:opacity-100'
+            : 'pointer-events-none translate-y-6 opacity-0 lg:translate-x-[440px] lg:translate-y-0'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setMobileSheetExpanded((prev) => !prev)}
+          className="flex shrink-0 items-center justify-between border-b border-ivory-200 bg-white/80 px-4 py-2.5 lg:hidden"
         >
-          <button
-            type="button"
-            onClick={() => setMobileSheetExpanded((v) => !v)}
-            className="flex shrink-0 flex-col border-b border-ivory-200 bg-ivory-50/95 px-4 pb-2.5 pt-2 text-left lg:hidden"
-          >
-            <span className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-slate-300" />
-            <div className="flex w-full items-center justify-between">
-              <span className="truncate text-xs font-semibold text-botanical-900">
-                Bedah 3D · {onlyMeshKey ? selectedStructure?.nameId : 'Rangka Utuh'}
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-botanical-700">
-                {mobileSheetExpanded ? (
-                  <>
-                    Tutup <ChevronDown className="h-4 w-4" />
-                  </>
-                ) : (
-                  <>
-                    Kontrol <ChevronUp className="h-4 w-4" />
-                  </>
-                )}
-              </span>
-            </div>
-          </button>
+          <span className="truncate text-xs font-semibold text-botanical-900">
+            Studio 3D · {currentPreset.label}
+          </span>
+          <span className="flex items-center gap-1 text-[11px] font-medium text-teal-700">
+            {mobileSheetExpanded ? 'Tutup' : 'Buka Studio'}
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${
+                mobileSheetExpanded ? '' : 'rotate-180'
+              }`}
+            />
+          </span>
+        </button>
 
-          <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
-            <div className="mb-1 flex items-center gap-2">
-              <span className="h-[1.5px] w-4 bg-gold-500" />
-              <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-gold-600">
-                STUDIO BEDAH 3D
-              </span>
-            </div>
-            <h1 className="font-serif text-2xl font-semibold text-botanical-900">
-              Inspeksi Relief & Lapisan
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-600">
+              — STUDIO 3D · PEMERIKSAAN RELIEF TULANG
+            </p>
+            <h1 className="mt-0.5 font-serif text-xl font-bold text-botanical-950">
+              {currentPreset.label}
             </h1>
+            <p className="mt-0.5 text-xs text-slate-600">
+              {presetId === 'shoulder_all'
+                ? EPITOME_SHOULDER_COPY.all.description
+                : presetId === 'scapula'
+                  ? EPITOME_SHOULDER_COPY.bones.S.help
+                  : presetId === 'clavicle'
+                    ? EPITOME_SHOULDER_COPY.bones.C.help
+                    : presetId === 'humerus'
+                      ? EPITOME_SHOULDER_COPY.bones.H.help
+                      : 'Inspeksi penuh 199 tulang dengan mode Solid, X-Ray, Isolasi, dan kontrol lapisan.'}
+            </p>
+          </div>
 
-            {/* 1-Click Single-Bone Studio Selector (Epitome Studio 3D Style) */}
-            <div className="mt-3">
-              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                Fokus Objek 3D (1 Klik)
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {STUDIO_SINGLE_PRESETS.map((p) => {
-                  const active = onlyMeshKey === p.meshKey;
-                  return (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => handlePickStudioPreset(p.meshKey)}
-                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                        active
-                          ? 'border-botanical-800 bg-botanical-900 text-white'
-                          : 'border-ivory-300 bg-white text-slate-700 hover:border-botanical-700/40'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  );
-                })}
-              </div>
+          {/* 1-Click Specimen Selector */}
+          <div>
+            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Pilih Spesimen 3D
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {STUDIO_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setPresetId(p.id);
+                    setHiddenMeshKeys([]);
+                    if (p.onlyMeshKey) {
+                      const st = allStructures.find((s) => s.meshKey === p.onlyMeshKey);
+                      if (st) setSelectedStructure(st);
+                    }
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    presetId === p.id
+                      ? 'border-botanical-950 bg-botanical-950 text-white shadow-sm'
+                      : 'border-ivory-200 bg-white text-botanical-900 hover:border-teal-500'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{p.label}</div>
+                  <div
+                    className={`text-[10px] ${
+                      presetId === p.id ? 'text-cyanGlow-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {p.subtitle}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Visual Controls: Kartilago + Cahaya Samping + Render Mode */}
+          <div className="space-y-2 rounded-2xl border border-ivory-200 bg-white p-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowCartilage((prev) => !prev)}
+                className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold transition ${
+                  showCartilage
+                    ? 'border-teal-500 bg-teal-50 text-teal-800'
+                    : 'border-ivory-200 bg-ivory-50 text-slate-500'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${showCartilage ? 'bg-teal-600' : 'bg-slate-400'}`}
+                />
+                Kartilago: {showCartilage ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideLight((prev) => !prev)}
+                className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold transition ${
+                  sideLight
+                    ? 'border-amber-400 bg-amber-50 text-amber-900'
+                    : 'border-ivory-200 bg-ivory-50 text-slate-500'
+                }`}
+              >
+                <Sun className="h-3.5 w-3.5" />
+                Cahaya Samping
+              </button>
             </div>
 
-            {/* Shader Modes + Studio Relief Toggles */}
-            <div className="mt-3 grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-1">
               {(
                 [
                   { id: 'normal', label: 'Solid', icon: <Layers className="h-3.5 w-3.5" /> },
@@ -206,170 +301,168 @@ export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas 
                   key={m.id}
                   type="button"
                   onClick={() => setRenderMode(m.id)}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
+                  className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
                     renderMode === m.id
-                      ? 'border-botanical-800 bg-botanical-900 text-white'
-                      : 'border-ivory-300 bg-white text-slate-700 hover:border-botanical-700/40'
+                      ? 'bg-botanical-950 text-white'
+                      : 'bg-ivory-100 text-slate-600 hover:bg-ivory-200/70'
                   }`}
                 >
                   {m.icon}
-                  <span>{m.label}</span>
+                  {m.label}
                 </button>
               ))}
             </div>
 
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowCartilage((v) => !v)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
-                  showCartilage
-                    ? 'border-cyanGlow-500/50 bg-cyan-50 text-botanical-900'
-                    : 'border-ivory-300 bg-white text-slate-600'
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    showCartilage ? 'bg-cyanGlow-500' : 'bg-slate-300'
-                  }`}
+            {currentPreset.isShoulderMode && (
+              <div className="pt-1">
+                <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-botanical-900">
+                  <span>Pemisahan sendi bahu ({Math.round(explodedFactor * 100)}%)</span>
+                  <button
+                    type="button"
+                    onClick={() => setExplodedFactor((p) => (p > 0.1 ? 0 : 0.72))}
+                    className="font-semibold text-teal-700 hover:underline"
+                  >
+                    {explodedFactor > 0.1 ? 'Satukan' : 'Pisahkan'}
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={explodedFactor}
+                  onChange={(e) => setExplodedFactor(parseFloat(e.target.value))}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-ivory-200 accent-teal-600"
                 />
-                <span>Kartilago: {showCartilage ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSideLight((v) => !v)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
-                  sideLight
-                    ? 'border-amber-400 bg-amber-50 text-amber-900'
-                    : 'border-ivory-300 bg-white text-slate-600'
-                }`}
-              >
-                <Sun className="h-3.5 w-3.5" />
-                <span>Cahaya Samping</span>
-              </button>
-            </div>
-
-            {selectedStructure && (
-              <div className="mt-3.5 rounded-xl border border-ivory-300 bg-white p-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-serif text-base font-semibold text-botanical-900">
-                      {selectedStructure.nameId}
-                    </p>
-                    <p className="text-[11px] italic text-slate-500">
-                      {selectedStructure.nameLatin}
-                    </p>
-                  </div>
-                  {!onlyMeshKey && (
-                    <button
-                      type="button"
-                      onClick={() => toggleHideMesh(selectedStructure.meshKey)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-ivory-100"
-                    >
-                      {hiddenMeshKeys.includes(selectedStructure.meshKey) ? (
-                        <>
-                          <Eye className="h-3.5 w-3.5" /> Tampil
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" /> Sembunyi
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-2.5 flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-slate-700">
-                    Catatan Pribadi
-                  </label>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
-                    {saveState === 'saving' && 'Menyimpan...'}
-                    {saveState === 'saved' && (
-                      <>
-                        <Check className="h-3 w-3" /> Tersimpan otomatis
-                      </>
-                    )}
-                  </span>
-                </div>
-                <textarea
-                  rows={2}
-                  value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="Tulis catatan kecil agar mudah diingat (tersimpan otomatis)..."
-                  className="mt-1 w-full rounded-lg border border-ivory-300 bg-ivory-50/70 p-2.5 text-xs text-slate-800 outline-none focus:border-botanical-700 focus:bg-white"
-                />
-              </div>
-            )}
-
-            {!onlyMeshKey && (
-              <div className="mt-3.5">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    Lapisan ({allStructures.length - hiddenMeshKeys.length}/{allStructures.length})
-                  </p>
-                  {hiddenMeshKeys.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setHiddenMeshKeys([])}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-botanical-800 hover:underline"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      Tampilkan Semua
-                    </button>
-                  )}
-                </div>
-
-                <div className="max-h-56 divide-y divide-ivory-200 overflow-y-auto rounded-xl border border-ivory-300 bg-white">
-                  {allStructures.map((s) => {
-                    const hidden = hiddenMeshKeys.includes(s.meshKey);
-                    const active = selectedStructureId === s.id;
-                    return (
-                      <div
-                        key={s.id}
-                        className={`flex items-center justify-between px-3 py-2 transition ${
-                          active ? 'bg-botanical-900/[0.06]' : ''
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStructureId(s.id)}
-                          className="flex-1 text-left"
-                        >
-                          <p
-                            className={`text-xs font-semibold ${
-                              hidden ? 'text-slate-400 line-through' : 'text-botanical-900'
-                            }`}
-                          >
-                            {s.nameId}
-                          </p>
-                          <p className="text-[10px] italic text-slate-400">{s.nameLatin}</p>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleHideMesh(s.meshKey)}
-                          className={`rounded-lg p-1.5 transition ${
-                            hidden
-                              ? 'bg-ivory-200 text-slate-500'
-                              : 'text-botanical-700 hover:bg-ivory-100'
-                          }`}
-                        >
-                          {hidden ? (
-                            <EyeOff className="h-3.5 w-3.5" />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
               </div>
             )}
           </div>
-        </aside>
-      )}
+
+          {/* Landmark Reference Inspector for Scapula/Clavicula/Humerus/Shoulder */}
+          {studioLandmarks.length > 0 && activeLandmark && (
+            <div className="rounded-2xl border border-teal-200/80 bg-white p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                  Penanda TA2 ({selectedLmIdx + 1}/{studioLandmarks.length})
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedLmIdx((prev) =>
+                        prev > 0 ? prev - 1 : studioLandmarks.length - 1
+                      )
+                    }
+                    className="rounded-md border border-ivory-200 px-2 py-0.5 text-[11px] font-semibold hover:bg-ivory-100"
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedLmIdx((prev) => (prev + 1) % studioLandmarks.length)
+                    }
+                    className="rounded-md border border-ivory-200 px-2 py-0.5 text-[11px] font-semibold hover:bg-ivory-100"
+                  >
+                    →
+                  </button>
+                </div>
+              </div>
+              <div className="rounded-xl bg-teal-50/70 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-botanical-950">
+                    {activeLandmark.name}
+                  </span>
+                  <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                    TA2 {activeLandmark.ta}
+                  </span>
+                </div>
+                <div className="text-[11px] font-medium text-teal-800">
+                  {activeLandmark.alias} · {activeLandmark.groupName}
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+                  {activeLandmark.note}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Layer Visibility when Full Skeleton */}
+          {presetId === 'full' && (
+            <div className="rounded-2xl border border-ivory-200 bg-white p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Lapisan Struktur ({allStructures.length})
+                </span>
+                {hiddenMeshKeys.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHiddenMeshKeys([])}
+                    className="text-[11px] font-semibold text-teal-700 hover:underline"
+                  >
+                    Tampilkan semua
+                  </button>
+                )}
+              </div>
+              <div className="max-h-44 space-y-1 overflow-y-auto pr-0.5">
+                {allStructures.map((st) => {
+                  const hidden = hiddenMeshKeys.includes(st.meshKey);
+                  return (
+                    <div
+                      key={st.id}
+                      className="flex items-center justify-between rounded-lg border border-ivory-200/80 px-2.5 py-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStructure(st)}
+                        className="truncate pr-2 text-left text-xs font-medium text-botanical-900 hover:text-teal-700"
+                      >
+                        {st.nameId}{' '}
+                        <span className="italic text-slate-400">({st.nameLatin})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleVisibility(st.meshKey)}
+                        className="shrink-0 text-slate-400 hover:text-botanical-900"
+                      >
+                        {hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Auto-saving Personal Study Notes (PostgreSQL) */}
+          {selectedStructure && (
+            <div className="rounded-2xl border border-ivory-200 bg-white p-3.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-botanical-950">
+                  <NotebookPen className="h-3.5 w-3.5 text-teal-700" />
+                  Catatan Pribadi · {selectedStructure.nameLatin}
+                </div>
+                {savingNote ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Menyimpan...
+                  </span>
+                ) : savedNotice ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700">
+                    <CheckCircle2 className="h-3 w-3" /> Tersimpan
+                  </span>
+                ) : null}
+              </div>
+              <textarea
+                rows={3}
+                value={notes}
+                onChange={(e) => handleNotesChange(e.target.value)}
+                placeholder="Tulis catatan klinis, origo/insersi, atau poin penting untuk diingat..."
+                className="w-full rounded-xl border border-ivory-200 bg-ivory-50 p-2.5 text-xs text-botanical-950 outline-none focus:border-teal-600 focus:bg-white"
+              />
+            </div>
+          )}
+        </div>
+      </aside>
     </div>
   );
 };

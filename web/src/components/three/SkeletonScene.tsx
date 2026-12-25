@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RenderMode } from '../../types/anatomy';
 import { BoneClassification, classifyBodyPartsNode } from '../../lib/boneMapping';
+import { findEpitomeBoneByNode } from '../../data/epitomeCatalog';
 
 export interface BoundsInfo {
   center: [number, number, number];
@@ -17,6 +18,7 @@ export interface SkeletonBoundsMap {
   shoulder: BoundsInfo;
   regions: Record<string, BoundsInfo>;
   structures: Record<string, BoundsInfo>;
+  nodes: Record<string, BoundsInfo>;
 }
 
 interface ParsedBoneEntry {
@@ -215,6 +217,10 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
     for (const [k, bx] of Object.entries(structureBoxes)) {
       structures[k] = boxToBoundsInfo(bx);
     }
+    const nodes: Record<string, BoundsInfo> = {};
+    for (const b of rawBones) {
+      nodes[b.nodeName] = boxToBoundsInfo(b.box);
+    }
 
     const clavBox = shoulderIndividualBoxes['right-clavicle'];
     const scapBox = shoulderIndividualBoxes['right-scapula'];
@@ -249,6 +255,7 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
         shoulder: boxToBoundsInfo(shoulderBox),
         regions,
         structures,
+        nodes,
       },
       shoulderJointPositions: {
         glenohumeral: [glenohumeral.x, glenohumeral.y, glenohumeral.z],
@@ -263,10 +270,12 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
 export interface SkeletonSceneProps {
   mode?: 'skeleton' | 'shoulder';
   onlyMeshKey?: string | null;
-  shoulderJointFocus?: 'all' | 'AC' | 'GH';
+  shoulderJointFocus?: 'all' | 'AC' | 'GH' | 'SC';
+  shoulderSoloBone?: 'S' | 'C' | 'H' | null;
   showCartilage?: boolean;
   activeRegionGroup?: string | null;
   activeMeshKey?: string | null;
+  activeBoneNodes?: string[];
   hoveredRegionGroup?: string | null;
   renderMode?: RenderMode;
   hiddenMeshKeys?: string[];
@@ -285,9 +294,11 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     mode = 'skeleton',
     onlyMeshKey = null,
     shoulderJointFocus = 'all',
+    shoulderSoloBone = null,
     showCartilage = true,
     activeRegionGroup,
     activeMeshKey,
+    activeBoneNodes = [],
     hoveredRegionGroup,
     renderMode = 'normal',
     hiddenMeshKeys = [],
@@ -332,9 +343,11 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
       mode,
       onlyMeshKey,
       shoulderJointFocus,
+      shoulderSoloBone,
       showCartilage,
       activeRegionGroup,
       activeMeshKey,
+      activeBoneNodes,
       hoveredRegionGroup,
       renderMode,
       hiddenMeshKeys,
@@ -343,20 +356,30 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     ]);
 
     const hiddenSet = useMemo(() => new Set(hiddenMeshKeys), [hiddenMeshKeys]);
+    const activeNodeSet = useMemo(() => new Set(activeBoneNodes), [activeBoneNodes]);
 
     const visibleBones = useMemo(() => {
       if (!data) return [];
       if (mode === 'shoulder') {
-        return data.bones.filter((b) => b.classification.isRightShoulder);
+        const sh = data.bones.filter((b) => b.classification.isRightShoulder);
+        if (shoulderSoloBone) {
+          const mapKey =
+            shoulderSoloBone === 'S'
+              ? 'scapula_r'
+              : shoulderSoloBone === 'C'
+                ? 'clavicle_r'
+                : 'humerus_r';
+          return sh.filter((b) => b.classification.meshKey === mapKey);
+        }
+        return sh;
       }
       if (onlyMeshKey) {
-        // In single-bone Studio inspection mode, show right side for paired upper/lower limb bones for ultra-clear inspection
         const matching = data.bones.filter((b) => b.classification.meshKey === onlyMeshKey);
         const rightOnly = matching.filter((b) => b.nodeName.toLowerCase().startsWith('right-'));
         return rightOnly.length > 0 ? rightOnly : matching;
       }
       return data.bones;
-    }, [data, mode, onlyMeshKey]);
+    }, [data, mode, onlyMeshKey, shoulderSoloBone]);
 
     const singleBoneCenter = useMemo<[number, number, number] | null>(() => {
       if (!data || !onlyMeshKey || visibleBones.length === 0) return null;
@@ -397,20 +420,27 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
             ((shoulderJointFocus === 'AC' &&
               (meshKey === 'clavicle_r' || meshKey === 'scapula_r')) ||
               (shoulderJointFocus === 'GH' &&
-                (meshKey === 'scapula_r' || meshKey === 'humerus_r')));
+                (meshKey === 'scapula_r' || meshKey === 'humerus_r')) ||
+              (shoulderJointFocus === 'SC' && meshKey === 'clavicle_r'));
 
+          const hasExactNodeSelection = activeNodeSet.size > 0;
           const isHighlighted =
             !onlyMeshKey &&
-            (activeMeshKey === meshKey ||
-              (!activeMeshKey && activeRegionGroup === regionGroup) ||
-              isJointFocused);
+            (hasExactNodeSelection
+              ? activeNodeSet.has(bone.nodeName)
+              : activeMeshKey === meshKey ||
+                (!activeMeshKey && activeRegionGroup === regionGroup) ||
+                isJointFocused);
           const isRegionHovered =
             Boolean(hoveredRegionGroup) && hoveredRegionGroup === regionGroup;
           const isIsolateDimmed =
             (renderMode === 'isolate' &&
-              Boolean(activeMeshKey || activeRegionGroup) &&
+              Boolean(hasExactNodeSelection || activeMeshKey || activeRegionGroup) &&
               !isHighlighted) ||
-            (mode === 'shoulder' && shoulderJointFocus !== 'all' && !isJointFocused);
+            (mode === 'shoulder' &&
+              !shoulderSoloBone &&
+              shoulderJointFocus !== 'all' &&
+              !isJointFocused);
 
           let mat: THREE.Material = isCartilage
             ? SHARED_MATERIALS.cartilageNormal
@@ -466,8 +496,12 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
             } else {
               hoveredMeshRef.current = null;
             }
+            const epBone = findEpitomeBoneByNode(bone.nodeName);
+            const hoverLabel = epBone
+              ? `${epBone.name}${epBone.side ? ` (${epBone.side})` : ''} · ${epBone.label}`
+              : displayName;
             document.body.style.cursor = 'pointer';
-            onHoverMesh?.(meshKey, regionGroup, displayName);
+            onHoverMesh?.(meshKey, regionGroup, hoverLabel);
           };
 
           const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {

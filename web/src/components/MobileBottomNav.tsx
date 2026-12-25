@@ -11,9 +11,9 @@ interface MobileBottomNavProps {
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeTab, onTabChange }) => {
   const items: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'atlas', label: 'Jelajah 3D', icon: <Compass className="h-5 w-5" /> },
-    { id: 'studio', label: 'Bedah 3D', icon: <Box className="h-5 w-5" /> },
-    { id: 'practicum', label: 'Kuis 3D', icon: <GraduationCap className="h-5 w-5" /> },
+    { id: 'atlas', label: 'Atlas 3D', icon: <Compass className="h-5 w-5" /> },
+    { id: 'studio', label: 'Studio 3D', icon: <Box className="h-5 w-5" /> },
+    { id: 'practicum', label: 'Praktikum', icon: <GraduationCap className="h-5 w-5" /> },
     ...(user.role === 'LECTURER'
       ? [{ id: 'lecturer' as ActiveTab, label: 'Dosen', icon: <LayoutDashboard className="h-5 w-5" /> }]
       : [{ id: 'progress' as ActiveTab, label: 'Progres', icon: <BarChart3 className="h-5 w-5" /> }]),

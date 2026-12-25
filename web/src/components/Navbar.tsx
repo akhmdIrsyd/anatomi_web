@@ -113,9 +113,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     user.role === 'LECTURER' ? 'Dosen' : user.role === 'STUDENT' ? 'Mahasiswa' : 'Umum';
 
   const navItems: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'atlas', label: 'Jelajah 3D', icon: <Compass className="h-4 w-4" /> },
-    { id: 'studio', label: 'Bedah 3D', icon: <Box className="h-4 w-4" /> },
-    { id: 'practicum', label: 'Kuis 3D', icon: <GraduationCap className="h-4 w-4" /> },
+    { id: 'atlas', label: 'Atlas 3D', icon: <Compass className="h-4 w-4" /> },
+    { id: 'studio', label: 'Studio 3D', icon: <Box className="h-4 w-4" /> },
+    { id: 'practicum', label: 'Praktikum', icon: <GraduationCap className="h-4 w-4" /> },
     ...(user.role === 'LECTURER'
       ? [{ id: 'lecturer' as ActiveTab, label: 'Panel Dosen', icon: <LayoutDashboard className="h-4 w-4" /> }]
       : [{ id: 'progress' as ActiveTab, label: 'Progres', icon: <BarChart3 className="h-4 w-4" /> }]),

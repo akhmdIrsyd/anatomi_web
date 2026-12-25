@@ -165,7 +165,8 @@ const HoverTooltipBanner = React.forwardRef<
 export interface AnatomyViewportProps {
   mode?: 'skeleton' | 'shoulder';
   onlyMeshKey?: string | null;
-  shoulderJointFocus?: 'all' | 'AC' | 'GH';
+  shoulderJointFocus?: 'all' | 'AC' | 'GH' | 'SC';
+  shoulderSoloBone?: 'S' | 'C' | 'H' | null;
   customDirectionOverride?: [number, number, number] | null;
   showCartilage?: boolean;
   onToggleCartilage?: () => void;
@@ -174,6 +175,7 @@ export interface AnatomyViewportProps {
   regions: Region[];
   activeRegionSlug?: string | null;
   activeStructure?: AnatomicalStructure | null;
+  activeBoneNodes?: string[];
   activeLandmarkId?: string | null;
   hoveredLandmarkId?: string | null;
   hoveredRegionSlug?: string | null;
@@ -196,6 +198,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   mode = 'skeleton',
   onlyMeshKey = null,
   shoulderJointFocus = 'all',
+  shoulderSoloBone = null,
   customDirectionOverride = null,
   showCartilage = true,
   onToggleCartilage,
@@ -204,6 +207,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   regions,
   activeRegionSlug,
   activeStructure,
+  activeBoneNodes = [],
   activeLandmarkId,
   hoveredLandmarkId: externalHoveredLandmarkId,
   hoveredRegionSlug,
@@ -291,6 +295,39 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       };
     }
 
+    if (activeBoneNodes.length > 0 && bounds.nodes) {
+      const matchedBounds = activeBoneNodes
+        .map((n) => bounds.nodes[n])
+        .filter(Boolean);
+      if (matchedBounds.length > 0) {
+        let cx = 0;
+        let cy = 0;
+        let cz = 0;
+        let maxR = 0.22;
+        for (const mb of matchedBounds) {
+          cx += mb.center[0];
+          cy += mb.center[1];
+          cz += mb.center[2];
+          maxR = Math.max(maxR, mb.radius);
+        }
+        cx /= matchedBounds.length;
+        cy /= matchedBounds.length;
+        cz /= matchedBounds.length;
+        const dist = Math.max(0.85, Math.min(3.2, maxR * 3.4));
+        const shift = isDesktop && panelOpen ? dist * 0.09 : 0;
+        const mobileY = !isDesktop && mobileSheetExpanded ? -dist * 0.16 : 0;
+        const target: [number, number, number] = [cx + shift, cy + mobileY, cz];
+        return {
+          desiredTarget: target,
+          desiredPosition: [
+            target[0] + dirVec.x * dist,
+            target[1] + dirVec.y * dist,
+            target[2] + dirVec.z * dist,
+          ] as [number, number, number],
+        };
+      }
+    }
+
     if (effectiveMeshKey && bounds.structures[effectiveMeshKey]) {
       const st = bounds.structures[effectiveMeshKey];
       const dist = Math.max(1.05, Math.min(3.6, st.radius * 3.25));
@@ -354,6 +391,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     customDirectionOverride,
     preset,
     effectiveMeshKey,
+    activeBoneNodes,
     activeRegion,
     activeLandmark,
     panelOpen,
@@ -400,14 +438,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         tooltipRef.current?.setText(null);
         return;
       }
-      const found = structureByMeshKey.get(meshKey);
-      if (boneDisplayName && found) {
-        tooltipRef.current?.setText(`${boneDisplayName} · ${found.nameId}`);
-      } else if (found) {
-        tooltipRef.current?.setText(`${found.nameId} (${found.nameLatin})`);
-      } else {
-        tooltipRef.current?.setText(boneDisplayName || meshKey);
+      if (boneDisplayName) {
+        tooltipRef.current?.setText(boneDisplayName);
+        return;
       }
+      const found = structureByMeshKey.get(meshKey);
+      tooltipRef.current?.setText(found ? `${found.nameLatin} · ${found.nameId}` : meshKey);
     },
     [structureByMeshKey]
   );
@@ -649,9 +685,11 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             mode={mode}
             onlyMeshKey={onlyMeshKey}
             shoulderJointFocus={shoulderJointFocus}
+            shoulderSoloBone={shoulderSoloBone}
             showCartilage={showCartilage}
             activeRegionGroup={activeRegion?.meshGroupKey || null}
             activeMeshKey={effectiveMeshKey}
+            activeBoneNodes={activeBoneNodes}
             hoveredRegionGroup={hoveredRegion?.meshGroupKey || null}
             renderMode={renderMode}
             hiddenMeshKeys={hiddenMeshKeys}
