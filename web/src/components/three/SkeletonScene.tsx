@@ -50,13 +50,13 @@ const SHARED_MATERIALS = {
     roughness: 0.46,
     metalness: 0.04,
   }),
-  // Surrounding bones material: calm darker slate-bone when translucent so ONLY the selected bone stands out clearly!
+  // Surrounding bones material: clean neutral gray at ALL opacity levels (0%–100%) so the selected bone stands out clearly!
   boneSurrounding: new THREE.MeshStandardMaterial({
-    color: '#6b827f',
-    roughness: 0.62,
+    color: '#7c8288',
+    roughness: 0.65,
     metalness: 0.02,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.25,
     depthWrite: false,
   }),
   cartilageNormal: new THREE.MeshStandardMaterial({
@@ -67,11 +67,11 @@ const SHARED_MATERIALS = {
     opacity: 0.85,
   }),
   cartilageSurrounding: new THREE.MeshStandardMaterial({
-    color: '#5b7370',
-    roughness: 0.55,
-    metalness: 0.03,
+    color: '#666c72',
+    roughness: 0.6,
+    metalness: 0.02,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.2,
     depthWrite: false,
   }),
   // Deep, refined medical-atlas highlight (preserves bone shading/contours without glaring neon!)
@@ -374,11 +374,12 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
       mat.opacity = clamped;
       mat.visible = clamped > 0.01;
       mat.depthWrite = clamped >= 0.85;
-      mat.color.set(needsTransparency ? '#667d7a' : '#e2dbcb');
+      mat.color.set('#7c8288');
 
       cartMat.opacity = Math.min(0.85, clamped * 0.8);
       cartMat.visible = clamped > 0.01;
       cartMat.depthWrite = false;
+      cartMat.color.set('#666c72');
 
       invalidate();
     }, [surroundingOpacity, invalidate]);
