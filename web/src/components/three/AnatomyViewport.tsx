@@ -546,16 +546,16 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         })}
       </svg>
 
-      {/* Top-Left Floating 1-Click Controls */}
-      <div className="absolute left-3.5 top-3.5 z-20 flex flex-wrap items-center gap-2 sm:left-5 sm:top-5">
-        <div className="flex items-center rounded-xl border border-white/15 bg-botanical-950/80 p-0.5 shadow-lg backdrop-blur-md">
+      {/* Top-Left Minimalist Floating Controls */}
+      <div className="absolute left-3.5 top-3.5 z-20 flex flex-wrap items-center gap-1.5 sm:left-5 sm:top-5">
+        <div className="flex items-center rounded-xl border border-white/12 bg-botanical-950/75 p-0.5 shadow-lg backdrop-blur-md">
           {(
             [
-              { id: 'anterior', short: 'Depan', full: 'Depan' },
-              { id: 'posterior', short: 'Belakang', full: 'Belakang' },
-              { id: 'lateral_r', short: 'Samping', full: 'Samping' },
-              { id: 'superior', short: 'Atas', full: 'Atas' },
-            ] as { id: CameraPreset; short: string; full: string }[]
+              { id: 'anterior', label: 'Depan' },
+              { id: 'posterior', label: 'Belakang' },
+              { id: 'lateral_r', label: 'Samping' },
+              { id: 'superior', label: 'Atas' },
+            ] as { id: CameraPreset; label: string }[]
           ).map((item) => (
             <button
               key={item.id}
@@ -564,77 +564,78 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
                 preset === item.id
                   ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
-                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+                  : 'text-white/70 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <span className="sm:hidden">{item.short}</span>
-              <span className="hidden sm:inline">{item.full}</span>
+              {item.label}
             </button>
           ))}
         </div>
 
-        {onRenderModeChange && (
-          <div className="hidden items-center rounded-xl border border-white/15 bg-botanical-950/80 p-0.5 shadow-lg backdrop-blur-md sm:flex">
-            {(
-              [
-                { id: 'normal', label: 'Solid', icon: <Layers className="h-3.5 w-3.5" /> },
-                { id: 'xray', label: 'X-Ray', icon: <Sparkles className="h-3.5 w-3.5" /> },
-                { id: 'isolate', label: 'Isolasi', icon: <Focus className="h-3.5 w-3.5" /> },
-              ] as { id: RenderMode; label: string; icon: React.ReactNode }[]
-            ).map((m) => (
+        {(onRenderModeChange || onToggleCartilage || onToggleSideLight) && (
+          <div className="hidden items-center gap-0.5 rounded-xl border border-white/12 bg-botanical-950/75 p-0.5 shadow-lg backdrop-blur-md sm:flex">
+            {onRenderModeChange &&
+              (
+                [
+                  { id: 'normal', label: 'Solid', icon: <Layers className="h-3.5 w-3.5" /> },
+                  { id: 'xray', label: 'X-Ray', icon: <Sparkles className="h-3.5 w-3.5" /> },
+                  { id: 'isolate', label: 'Isolasi', icon: <Focus className="h-3.5 w-3.5" /> },
+                ] as { id: RenderMode; label: string; icon: React.ReactNode }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onRenderModeChange(m.id)}
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
+                    renderMode === m.id
+                      ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
+                      : 'text-white/65 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {m.icon}
+                  <span>{m.label}</span>
+                </button>
+              ))}
+
+            {(onToggleCartilage || onToggleSideLight) && onRenderModeChange && (
+              <span className="mx-1 h-4 w-px bg-white/15" />
+            )}
+
+            {onToggleCartilage && (
               <button
-                key={m.id}
                 type="button"
-                onClick={() => onRenderModeChange(m.id)}
-                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                  renderMode === m.id
-                    ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
-                    : 'text-white/70 hover:bg-white/10 hover:text-white'
+                onClick={onToggleCartilage}
+                title="Tulang rawan / kartilago (K)"
+                className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
+                  showCartilage
+                    ? 'bg-cyanGlow-400/15 text-cyanGlow-400'
+                    : 'text-white/55 hover:text-white'
                 }`}
               >
-                {m.icon}
-                <span>{m.label}</span>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    showCartilage ? 'bg-cyanGlow-400' : 'bg-white/35'
+                  }`}
+                />
+                <span>Kartilago</span>
               </button>
-            ))}
+            )}
+
+            {onToggleSideLight && (
+              <button
+                type="button"
+                onClick={onToggleSideLight}
+                title="Cahaya samping untuk mempertegas relief tulang"
+                className={`rounded-lg p-1.5 transition ${
+                  sideLight
+                    ? 'bg-amber-400/20 text-amber-200'
+                    : 'text-white/60 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Sun className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-        )}
-
-        {onToggleCartilage && (
-          <button
-            type="button"
-            onClick={onToggleCartilage}
-            title="Simulasi tulang rawan (kartilago)"
-            className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium backdrop-blur-md transition sm:flex ${
-              showCartilage
-                ? 'border-cyanGlow-400/50 bg-cyanGlow-400/15 text-cyanGlow-400'
-                : 'border-white/15 bg-botanical-950/80 text-white/70 hover:text-white'
-            }`}
-          >
-            <span className={`h-2 w-2 rounded-full ${showCartilage ? 'bg-cyanGlow-400' : 'bg-white/40'}`} />
-            <span>Kartilago</span>
-          </button>
-        )}
-
-        {onToggleSideLight && (
-          <button
-            type="button"
-            onClick={onToggleSideLight}
-            title="Cahaya samping tajam untuk melihat relief & lekukan tulang"
-            className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium backdrop-blur-md transition sm:flex ${
-              sideLight
-                ? 'border-amber-300/60 bg-amber-400/15 text-amber-200'
-                : 'border-white/15 bg-botanical-950/80 text-white/70 hover:text-white'
-            }`}
-          >
-            <Sun className="h-3.5 w-3.5" />
-            <span>Cahaya Samping</span>
-          </button>
-        )}
-
-        {mode === 'shoulder' && (
-          <span className="rounded-full border border-gold-500/45 bg-gold-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 backdrop-blur-md">
-            Sendi Bahu Kanan · 3D Detail
-          </span>
         )}
       </div>
 
