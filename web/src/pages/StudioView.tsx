@@ -87,6 +87,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas 
           onRenderModeChange={setRenderMode}
           hiddenMeshKeys={hiddenMeshKeys}
           panelOpen={panelOpen}
+          mobileSheetExpanded={mobileSheetExpanded}
           onTogglePanel={() => setPanelOpen((v) => !v)}
           onSelectMesh={(meshKey) => {
             const found = allStructures.find((s) => s.meshKey === meshKey);
@@ -101,8 +102,8 @@ export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas 
       {/* FLOATING GLASS STUDIO DRAWER */}
       {panelOpen && (
         <aside
-          className={`fixed bottom-[60px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[390px] ${
-            mobileSheetExpanded ? 'max-h-[56vh]' : 'max-h-[54px] lg:max-h-none'
+          className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[390px] ${
+            mobileSheetExpanded ? 'max-h-[48dvh]' : 'max-h-[52px] lg:max-h-none'
           }`}
         >
           <button

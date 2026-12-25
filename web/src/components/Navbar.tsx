@@ -122,16 +122,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-white/10 bg-botanical-900 px-3.5 text-white shadow-sm sm:h-16 sm:px-6">
+    <header className="sticky top-0 z-40 flex h-14 w-full max-w-[100vw] items-center justify-between gap-2 overflow-visible border-b border-white/10 bg-botanical-900 px-3 text-white shadow-sm sm:h-16 sm:px-6">
       {/* Left Brand */}
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 shrink items-center gap-2">
         <button
           type="button"
           onClick={() => onTabChange('atlas')}
-          className="flex items-center gap-2.5 text-left focus:outline-none"
+          className="flex min-w-0 items-center gap-2 text-left focus:outline-none"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyanGlow-400/30 bg-botanical-800 shadow-inner">
-            <svg viewBox="0 0 32 32" className="h-5 w-5" fill="none">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyanGlow-400/30 bg-botanical-800 shadow-inner sm:h-9 sm:w-9">
+            <svg viewBox="0 0 32 32" className="h-4 w-4 sm:h-5 sm:w-5" fill="none">
               <path
                 d="M16 4C10.5 4 7 8 7 13C7 16.5 8.7 19.2 10.8 20.8L11.4 25C11.6 26.2 12.6 27 13.8 27H18.2C19.4 27 20.4 26.2 20.6 25L21.2 20.8C23.3 19.2 25 16.5 25 13C25 8 21.5 4 16 4Z"
                 fill="#38D9C0"
@@ -144,9 +144,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <path d="M13 22.5H19" stroke="#38D9C0" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-serif text-base font-semibold tracking-[0.14em] text-white sm:text-lg">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate font-serif text-sm font-semibold tracking-[0.11em] text-white sm:text-lg sm:tracking-[0.14em]">
                 ANATOMICA
               </span>
               <span className="hidden rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/70 sm:inline-block">
@@ -184,24 +184,24 @@ export const Navbar: React.FC<NavbarProps> = ({
       </nav>
 
       {/* Right User, Student Active Class Picker & Utility Actions */}
-      <div className="flex items-center gap-2 sm:gap-2.5">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         {/* Mahasiswa Active Class Switcher (1-click pick any active class!) */}
         {user.role === 'STUDENT' && (
           <div className="relative">
             <button
               type="button"
               onClick={openClassPicker}
-              className="flex items-center gap-1.5 rounded-xl border border-cyanGlow-400/35 bg-botanical-800/90 px-2.5 py-1.5 text-xs font-medium text-white transition hover:border-cyanGlow-400/70"
+              className="flex items-center gap-1 rounded-lg border border-cyanGlow-400/35 bg-botanical-800/90 px-2 py-1 text-[11px] font-medium text-white transition hover:border-cyanGlow-400/70 sm:gap-1.5 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"
             >
-              <BookOpen className="h-3.5 w-3.5 text-cyanGlow-400" />
-              <span className="max-w-[110px] truncate sm:max-w-[150px]">
-                {user.classroom ? `${user.classroom.code}` : 'Pilih Kelas'}
+              <BookOpen className="h-3 w-3 shrink-0 text-cyanGlow-400 sm:h-3.5 sm:w-3.5" />
+              <span className="max-w-[74px] truncate sm:max-w-[140px]">
+                {user.classroom ? `${user.classroom.code}` : 'Kelas'}
               </span>
-              <ChevronDown className="h-3.5 w-3.5 text-white/60" />
+              <ChevronDown className="h-3 w-3 shrink-0 text-white/60 sm:h-3.5 sm:w-3.5" />
             </button>
 
             {classMenuOpen && (
-              <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-white/15 bg-botanical-950/95 p-3.5 text-white shadow-2xl backdrop-blur-xl">
+              <div className="fixed left-3 right-3 top-16 z-50 rounded-2xl border border-white/15 bg-botanical-950/95 p-3.5 text-white shadow-2xl backdrop-blur-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
                 <p className="text-[10px] font-semibold uppercase tracking-widest text-cyanGlow-400">
                   MASUK KELAS DENGAN KODE
                 </p>
@@ -303,25 +303,25 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        <span
-          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold md:hidden ${
-            user.role === 'LECTURER'
-              ? 'bg-amber-400/20 text-amber-200'
-              : user.role === 'STUDENT'
-                ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
+        {user.role !== 'STUDENT' && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold md:hidden ${
+              user.role === 'LECTURER'
+                ? 'bg-amber-400/20 text-amber-200'
                 : 'bg-emerald-400/20 text-emerald-200'
-          }`}
-        >
-          {roleLabel}
-        </span>
+            }`}
+          >
+            {roleLabel}
+          </span>
+        )}
 
         <button
           type="button"
           onClick={onOpenHelp}
           title="Panduan & pintasan keyboard"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/80 transition hover:border-cyanGlow-400/50 hover:text-white"
+          className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/80 transition hover:border-cyanGlow-400/50 hover:text-white sm:h-8 sm:w-8"
         >
-          <HelpCircle className="h-4 w-4" />
+          <HelpCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
         </button>
 
         <button
@@ -337,7 +337,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           type="button"
           onClick={onLogout}
           title="Keluar akun"
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-white/80 transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-200"
+          className="flex h-7 w-7 items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-white/80 transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-200 sm:h-8 sm:w-auto sm:px-2.5"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Keluar</span>

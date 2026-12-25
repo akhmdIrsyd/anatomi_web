@@ -234,6 +234,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
           onRenderModeChange={setRenderMode}
           explodedFactor={shoulderExploded}
           panelOpen={panelOpen}
+          mobileSheetExpanded={mobileSheetExpanded}
           onTogglePanel={() => setPanelOpen((v) => !v)}
           onSelectRegion={(r) => {
             setShoulderMode(false);
@@ -252,37 +253,40 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
       {/* FLOATING GLASSMORPHIC DRAWER OVER FULL-SCREEN 3D */}
       {panelOpen && (
         <aside
-          className={`fixed bottom-[60px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[390px] ${
-            mobileSheetExpanded ? 'max-h-[56vh]' : 'max-h-[54px] lg:max-h-none'
+          className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[390px] ${
+            mobileSheetExpanded ? 'max-h-[48dvh]' : 'max-h-[52px] lg:max-h-none'
           }`}
         >
           {/* Mobile Compact Sheet Handle (Tap to Expand/Collapse over Full 3D) */}
           <button
             type="button"
             onClick={() => setMobileSheetExpanded((v) => !v)}
-            className="flex shrink-0 items-center justify-between border-b border-ivory-200 bg-ivory-50/90 px-4 py-3 text-left lg:hidden"
+            className="flex shrink-0 flex-col border-b border-ivory-200 bg-ivory-50/95 px-4 pb-2.5 pt-2 text-left lg:hidden"
           >
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-botanical-700" />
-              <span className="text-xs font-semibold text-botanical-900">
-                {selectedStructure
-                  ? selectedStructure.nameId
-                  : shoulderMode
-                    ? 'Sendi bahu kanan'
-                    : 'Jelajah tulang · 6 bagian tubuh'}
+            <span className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-slate-300" />
+            <div className="flex w-full items-center justify-between">
+              <div className="flex min-w-0 items-center gap-2 pr-2">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-botanical-700" />
+                <span className="truncate text-xs font-semibold text-botanical-900">
+                  {selectedStructure
+                    ? selectedStructure.nameId
+                    : shoulderMode
+                      ? 'Sendi bahu kanan'
+                      : 'Jelajah tulang · 6 bagian tubuh'}
+                </span>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-botanical-700">
+                {mobileSheetExpanded ? (
+                  <>
+                    Tutup <ChevronDown className="h-4 w-4" />
+                  </>
+                ) : (
+                  <>
+                    Buka <ChevronUp className="h-4 w-4" />
+                  </>
+                )}
               </span>
             </div>
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-botanical-700">
-              {mobileSheetExpanded ? (
-                <>
-                  Tutup <ChevronDown className="h-4 w-4" />
-                </>
-              ) : (
-                <>
-                  Buka Materi <ChevronUp className="h-4 w-4" />
-                </>
-              )}
-            </span>
           </button>
 
           {/* Scrollable Floating Drawer Content */}

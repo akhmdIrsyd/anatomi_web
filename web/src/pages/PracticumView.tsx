@@ -216,6 +216,7 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
           showLabelsDefault={false}
           highlightMeshOverride={highlightMesh}
           panelOpen={panelOpen}
+          mobileSheetExpanded={mobileSheetExpanded}
           onTogglePanel={() => setPanelOpen((v) => !v)}
           interactiveHint={
             !submission && currentQuestion?.questionType === 'IDENTIFY_3D'
@@ -229,8 +230,8 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
       {/* FLOATING GLASS QUIZ PANEL */}
       {panelOpen && (
         <aside
-          className={`fixed bottom-[60px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[410px] ${
-            mobileSheetExpanded ? 'max-h-[58vh]' : 'max-h-[54px] lg:max-h-none'
+          className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[410px] ${
+            mobileSheetExpanded ? 'max-h-[50dvh]' : 'max-h-[52px] lg:max-h-none'
           }`}
         >
           <button

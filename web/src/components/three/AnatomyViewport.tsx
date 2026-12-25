@@ -150,7 +150,7 @@ const HoverTooltipBanner = React.forwardRef<
 
   return (
     <div
-      className={`pointer-events-none absolute bottom-16 z-20 max-w-[85%] -translate-x-1/2 ${
+      className={`pointer-events-none absolute bottom-[168px] z-20 max-w-[88%] -translate-x-1/2 lg:bottom-16 ${
         panelOpen ? 'left-1/2 lg:left-[34%]' : 'left-1/2'
       }`}
     >
@@ -177,6 +177,7 @@ export interface AnatomyViewportProps {
   showLabelsDefault?: boolean;
   interactiveHint?: string | null;
   panelOpen?: boolean;
+  mobileSheetExpanded?: boolean;
   onTogglePanel?: () => void;
   onSelectRegion?: (region: Region) => void;
   onSelectMesh?: (meshKey: string, regionGroup?: string, boneNodeName?: string) => void;
@@ -199,6 +200,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   showLabelsDefault = true,
   interactiveHint,
   panelOpen = true,
+  mobileSheetExpanded = false,
   onTogglePanel,
   onSelectRegion,
   onSelectMesh,
@@ -232,11 +234,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
     const xShift = isDesktop && panelOpen ? 0.32 : 0;
+    // On mobile: lift skeleton cleanly into upper visible half when bottom sheet is open!
+    const yShift = !isDesktop ? (mobileSheetExpanded ? -0.78 : -0.18) : 0;
 
     if (!bounds) {
       return {
-        desiredTarget: [xShift, 0, 0] as [number, number, number],
-        desiredPosition: [xShift + dirVec.x * 6.2, dirVec.y * 6.2, dirVec.z * 6.2] as [
+        desiredTarget: [xShift, yShift, 0] as [number, number, number],
+        desiredPosition: [xShift + dirVec.x * 6.2, yShift + dirVec.y * 6.2, dirVec.z * 6.2] as [
           number,
           number,
           number,
@@ -245,11 +249,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     }
 
     if (mode === 'shoulder') {
-      const dist = Math.max(1.35, bounds.shoulder.radius * 3.1);
+      const dist = Math.max(1.35, bounds.shoulder.radius * (isDesktop ? 3.1 : 3.4));
       const tX = isDesktop && panelOpen ? 0.16 : 0;
+      const tY = !isDesktop && mobileSheetExpanded ? -0.22 : 0;
       return {
-        desiredTarget: [tX, 0, 0] as [number, number, number],
-        desiredPosition: [tX + dirVec.x * dist, dirVec.y * dist, dirVec.z * dist] as [
+        desiredTarget: [tX, tY, 0] as [number, number, number],
+        desiredPosition: [tX + dirVec.x * dist, tY + dirVec.y * dist, dirVec.z * dist] as [
           number,
           number,
           number,
@@ -261,7 +266,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const st = bounds.structures[effectiveMeshKey];
       const dist = Math.max(1.05, Math.min(3.6, st.radius * 3.25));
       const shift = isDesktop && panelOpen ? dist * 0.08 : 0;
-      const target: [number, number, number] = [st.center[0] + shift, st.center[1], st.center[2]];
+      const mobileY = !isDesktop && mobileSheetExpanded ? -dist * 0.16 : 0;
+      const target: [number, number, number] = [
+        st.center[0] + shift,
+        st.center[1] + mobileY,
+        st.center[2],
+      ];
 
       let focusDir = dirVec.clone();
       if (activeLandmark && activeLandmark.position3d[2] < -0.08) {
@@ -282,7 +292,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const rg = bounds.regions[activeRegion.meshGroupKey];
       const dist = Math.max(1.8, Math.min(4.6, rg.radius * 2.95));
       const shift = isDesktop && panelOpen ? dist * 0.08 : 0;
-      const target: [number, number, number] = [rg.center[0] + shift, rg.center[1], rg.center[2]];
+      const mobileY = !isDesktop && mobileSheetExpanded ? -dist * 0.16 : 0;
+      const target: [number, number, number] = [
+        rg.center[0] + shift,
+        rg.center[1] + mobileY,
+        rg.center[2],
+      ];
       return {
         desiredTarget: target,
         desiredPosition: [
@@ -293,8 +308,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       };
     }
 
-    const fullDist = Math.max(5.6, bounds.full.radius * 2.85);
-    const target: [number, number, number] = [xShift, 0.02, 0];
+    const fullDist = Math.max(isDesktop ? 5.6 : 6.4, bounds.full.radius * (isDesktop ? 2.85 : 3.25));
+    const target: [number, number, number] = [xShift, 0.02 + yShift, 0];
     return {
       desiredTarget: target,
       desiredPosition: [
@@ -303,7 +318,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         target[2] + dirVec.z * fullDist,
       ] as [number, number, number],
     };
-  }, [bounds, mode, preset, effectiveMeshKey, activeRegion, activeLandmark, panelOpen]);
+  }, [bounds, mode, preset, effectiveMeshKey, activeRegion, activeLandmark, panelOpen, mobileSheetExpanded]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -693,11 +708,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         </Canvas>
       </div>
 
-      {/* Bottom Floating Control Pill */}
+      {/* Bottom Floating Control Pill (Raised above mobile nav & sheet so it is ALWAYS accessible!) */}
       <div
-        className={`absolute bottom-4 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-botanical-950/85 px-2.5 py-1.5 text-white/90 shadow-2xl backdrop-blur-md transition-all duration-300 ${
-          panelOpen ? 'left-1/2 lg:left-[34%]' : 'left-1/2'
-        }`}
+        className={`absolute z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/15 bg-botanical-950/85 px-2 py-1 text-white/90 shadow-2xl backdrop-blur-md transition-all duration-300 sm:gap-1 sm:px-2.5 sm:py-1.5 ${
+          mobileSheetExpanded
+            ? 'pointer-events-none opacity-0 lg:pointer-events-auto lg:bottom-4 lg:opacity-100'
+            : 'bottom-[122px] opacity-100 lg:bottom-4'
+        } ${panelOpen ? 'left-1/2 lg:left-[34%]' : 'left-1/2'}`}
       >
         <button
           type="button"
