@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, GraduationCap, KeyRound, ShieldCheck, Stethoscope, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, GraduationCap, KeyRound, ShieldCheck, Stethoscope, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types/anatomy';
 
 export const AuthScreen: React.FC = () => {
-  const { login, register } = useAuth();
+  const { login, register, enterOfflineMode, isOnline } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [registerRole, setRegisterRole] = useState<'STUDENT' | 'GENERAL'>('STUDENT');
 
@@ -397,6 +397,30 @@ export const AuthScreen: React.FC = () => {
                   <p className="truncate text-[10px] text-slate-500">Kelola Kelas</p>
                 </button>
               </div>
+
+              {/* Offline Mode Entry (100% Full 3D, 199 Bones, 69 Landmarks, 5 Modes & 8 Clinical Cases!) */}
+              <button
+                type="button"
+                onClick={enterOfflineMode}
+                className={`mt-3 flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                  !isOnline
+                    ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100/70'
+                    : 'border-ivory-300 bg-white text-botanical-900 hover:border-teal-600'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <WifiOff className="h-4 w-4 shrink-0 text-teal-700" />
+                  <div>
+                    <p className="text-xs font-semibold">
+                      Masuk Mode Offline {!isOnline ? '(Server Tidak Terjangkau)' : '(Tanpa Internet)'}
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      Atlas 3D (199 tulang), Kompleks Bahu (69 penanda), OSPE & Kasus Klinis tetap penuh
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 shrink-0 text-teal-700" />
+              </button>
             </div>
           </div>
         </div>

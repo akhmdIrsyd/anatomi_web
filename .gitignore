@@ -1,5 +1,7 @@
 node_modules/
 dist/
+desktop/app-dist/
+desktop/release/
 .env
 *.log
 .DS_Store
