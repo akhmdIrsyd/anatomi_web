@@ -30,7 +30,7 @@ services:
       PORT: 4000
       DATABASE_URL: postgresql://${POSTGRES_USER:-anatomica}:${POSTGRES_PASSWORD:-anatomica_secret_2026}@db:5432/${POSTGRES_DB:-anatomica_db}?schema=public
       JWT_SECRET: ${JWT_SECRET:-anatomica_jwt_super_secret_change_in_prod}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8090}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8090,https://web-beta-red-50.vercel.app}
     ports:
       - "${API_PORT:-4010}:4000"
 
@@ -44,6 +44,14 @@ services:
       - api
     ports:
       - "${WEB_PORT:-8090}:80"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: anatomica_tunnel
+    restart: unless-stopped
+    depends_on:
+      - api
+    command: tunnel --no-autoupdate --url http://api:4000
 
 volumes:
   anatomica_pgdata:

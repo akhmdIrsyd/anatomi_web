@@ -28,5 +28,17 @@ Setelah container siap:
 | **Mahasiswa** | `mahasiswa@anatomica.ac.id` | `mahasiswa123` |
 | **Dosen** | `dosen@anatomica.ac.id` | `dosen123` |
 
+## Menghubungkan Frontend Vercel ke API & PostgreSQL Lokal
+Container `anatomica_tunnel` (Cloudflare Tunnel) otomatis berjalan bersama Docker Compose dan membuat URL HTTPS publik menuju backend API lokal (port PostgreSQL tetap aman tidak diekspos).
+
+1. Cek URL tunnel aktif:
+   ```powershell
+   docker logs anatomica_tunnel 2>&1 | Select-String "trycloudflare.com"
+   ```
+2. Di dashboard **Vercel → Project Settings → Environment Variables**, tambahkan:
+   - Key: `VITE_API_URL`
+   - Value: `https://<url-tunnel-anda>.trycloudflare.com/api`
+3. Lakukan **Redeploy** di Vercel.
+
 ## Dokumentasi
 Lihat [docs/PRD.md](docs/PRD.md) untuk spesifikasi lengkap produk dan skema database.

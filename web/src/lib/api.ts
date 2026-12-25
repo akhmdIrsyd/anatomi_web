@@ -1,5 +1,8 @@
 const TOKEN_KEY = 'anatomica_auth_token';
 
+const RAW_API_BASE = (import.meta.env.VITE_API_URL || '/api').trim();
+const API_BASE = RAW_API_BASE.endsWith('/') ? RAW_API_BASE.slice(0, -1) : RAW_API_BASE;
+
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -16,6 +19,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   const token = getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
     ...(options.headers as Record<string, string> | undefined),
   };
 
@@ -23,7 +27,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
   });
@@ -44,8 +48,11 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 
 export async function downloadCsv(path: string, filename: string) {
   const token = getStoredToken();
-  const res = await fetch(`/api${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      'ngrok-skip-browser-warning': 'true',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
   if (!res.ok) {
     throw new Error('Gagal mengunduh file ekspor.');
