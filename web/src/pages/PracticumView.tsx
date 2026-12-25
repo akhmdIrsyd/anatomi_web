@@ -8,7 +8,10 @@ import {
   Clock,
   Crosshair,
   HelpCircle,
+  Layers,
   Play,
+  RotateCw,
+  Sparkles,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -20,12 +23,16 @@ import {
 } from '../types/anatomy';
 import { AnatomyViewport } from '../components/three/AnatomyViewport';
 import { apiRequest } from '../lib/api';
+import { FLASHCARD_DECK, SHOULDER_MUSCLE_ATTACHMENTS } from '../data/anatomyDeepData';
 
 interface PracticumViewProps {
   regions: Region[];
 }
 
+type PracticeHubMode = 'hub' | 'quiz' | 'flashcard' | 'shoulder_drill';
+
 export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
+  const [hubMode, setHubMode] = useState<PracticeHubMode>('hub');
   const [quizzes, setQuizzes] = useState<PracticumQuizListItem[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [activeQuiz, setActiveQuiz] = useState<QuizDetailClient | null>(null);
@@ -36,6 +43,17 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
   const [submission, setSubmission] = useState<QuizSubmissionResponse | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(true);
+
+  // Flashcard 3D state
+  const [fcIdx, setFcIdx] = useState(0);
+  const [fcRevealed, setFcRevealed] = useState(false);
+  const [fcMastered, setFcMastered] = useState<string[]>([]);
+
+  // Shoulder & Muscle 3D Drill state
+  const [sdIdx, setSdIdx] = useState(0);
+  const [sdPickedBone, setSdPickedBone] = useState<string | null>(null);
+  const [sdScore, setSdScore] = useState(0);
+  const [sdDone, setSdDone] = useState(false);
 
   const allStructures = useMemo(() => regions.flatMap((r) => r.structures), [regions]);
 
@@ -56,6 +74,7 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
   const startQuiz = async (quizId: string) => {
     const res = await apiRequest<{ quiz: QuizDetailClient }>(`/practicum/quizzes/${quizId}`);
     setActiveQuiz(res.quiz);
+    setHubMode('quiz');
     setCurrentIdx(0);
     setAnswers({});
     setSubmission(null);
@@ -119,88 +138,454 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
     return found ? `${found.nameId} (${found.nameLatin})` : meshKey;
   };
 
-  // List of available practicums
-  if (!activeQuiz) {
+  // ================= MODE 1: FLASHCARD 3D INTERAKTIF =================
+  if (hubMode === 'flashcard') {
+    const card = FLASHCARD_DECK[fcIdx];
+    const isMastered = fcMastered.includes(card.id);
+
+    const nextCard = () => {
+      setFcRevealed(false);
+      setFcIdx((i) => (i + 1) % FLASHCARD_DECK.length);
+    };
+
     return (
-      <div className="mx-auto w-full max-w-5xl flex-1 px-5 py-7 pb-24 sm:px-8">
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="h-[1.5px] w-5 bg-gold-500" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gold-600">
-            KUIS SERU INTERAKTIF 3D
-          </span>
+      <div className="relative h-[calc(100dvh-3.5rem)] w-full overflow-hidden sm:h-[calc(100vh-4rem)]">
+        <div className="absolute inset-0 h-full w-full">
+          <AnatomyViewport
+            mode="skeleton"
+            regions={regions}
+            showLabelsDefault={false}
+            highlightMeshOverride={card.meshKey}
+            panelOpen={panelOpen}
+            mobileSheetExpanded={mobileSheetExpanded}
+            onTogglePanel={() => setPanelOpen((v) => !v)}
+            interactiveHint={`Tebak tulang yang disorot (${fcIdx + 1}/${FLASHCARD_DECK.length})`}
+          />
         </div>
-        <h1 className="font-serif text-3xl font-semibold text-botanical-900 sm:text-4xl">
-          Kuis Rangka Tubuh 3D
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-slate-600 sm:text-[15px]">
-          Uji pengetahuan Anda tentang tubuh manusia dengan langsung mengetuk tulang di kerangka 3D dan menjawab pertanyaan ringan.
-        </p>
 
-        {loadingList ? (
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="h-52 animate-pulse rounded-2xl border border-ivory-300 bg-white/70"
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {quizzes.map((quiz) => (
-              <div
-                key={quiz.id}
-                className="flex flex-col justify-between rounded-2xl border border-ivory-300 bg-white p-5 shadow-2xs transition hover:border-botanical-700/40 hover:shadow-md"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-botanical-900/5 px-2.5 py-0.5 text-[11px] font-semibold text-botanical-800">
-                      {quiz.region?.nameId || 'Lintas Regio'}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                      <Clock className="h-3.5 w-3.5" />
-                      {quiz.durationMinutes} mnt
-                    </span>
-                  </div>
+        {panelOpen && (
+          <aside
+            className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[400px] ${
+              mobileSheetExpanded ? 'max-h-[50dvh]' : 'max-h-[52px] lg:max-h-none'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setMobileSheetExpanded((v) => !v)}
+              className="flex shrink-0 flex-col border-b border-ivory-200 bg-ivory-50/95 px-4 pb-2.5 pt-2 text-left lg:hidden"
+            >
+              <span className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-slate-300" />
+              <div className="flex w-full items-center justify-between">
+                <span className="text-xs font-semibold text-botanical-900">
+                  Flashcard 3D · {fcIdx + 1}/{FLASHCARD_DECK.length}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-botanical-700">
+                  {mobileSheetExpanded ? (
+                    <>
+                      Lihat 3D <ChevronDown className="h-4 w-4" />
+                    </>
+                  ) : (
+                    <>
+                      Buka Kartu <ChevronUp className="h-4 w-4" />
+                    </>
+                  )}
+                </span>
+              </div>
+            </button>
 
-                  <h2 className="mt-3 font-serif text-xl font-semibold leading-snug text-botanical-900">
-                    {quiz.title}
-                  </h2>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                    {quiz.description}
-                  </p>
-                </div>
-
-                <div className="mt-5 border-t border-ivory-200 pt-4">
-                  <div className="mb-3 flex items-center justify-between text-xs text-slate-500">
-                    <span>{quiz.questionCount} soal</span>
-                    {quiz.bestAttempt ? (
-                      <span className="font-semibold text-emerald-700">
-                        Skor terbaik: {quiz.bestAttempt.percentage}%
-                      </span>
-                    ) : (
-                      <span>Belum dikerjakan</span>
-                    )}
-                  </div>
-
+            <div className="flex flex-1 flex-col justify-between overflow-y-auto p-5">
+              <div>
+                <div className="mb-3 flex items-center justify-between">
                   <button
                     type="button"
-                    onClick={() => startQuiz(quiz.id)}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-botanical-900 py-2.5 text-xs font-semibold text-white transition hover:bg-botanical-800"
+                    onClick={() => setHubMode('hub')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-botanical-800"
                   >
-                    <Play className="h-3.5 w-3.5" />
-                    <span>{quiz.bestAttempt ? 'Coba Lagi' : 'Mulai Kuis'}</span>
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Pilih Latihan</span>
                   </button>
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    {fcMastered.length}/{FLASHCARD_DECK.length} paham
+                  </span>
+                </div>
+
+                <div className="rounded-2xl border border-ivory-300 bg-white p-5 shadow-xs">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-gold-600">
+                    {card.regionLabel} · KARTU {fcIdx + 1}/{FLASHCARD_DECK.length}
+                  </span>
+                  <h2 className="mt-2 font-serif text-xl font-semibold leading-snug text-botanical-900">
+                    {card.prompt}
+                  </h2>
+
+                  {!fcRevealed ? (
+                    <button
+                      type="button"
+                      onClick={() => setFcRevealed(true)}
+                      className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-botanical-900 py-3 text-xs font-semibold text-white transition hover:bg-botanical-800"
+                    >
+                      <RotateCw className="h-4 w-4" />
+                      <span>Balik Kartu & Lihat Jawaban</span>
+                    </button>
+                  ) : (
+                    <div className="mt-4 space-y-3 border-t border-ivory-200 pt-4">
+                      <div>
+                        <p className="font-serif text-lg font-semibold text-botanical-900">
+                          {card.titleId}
+                        </p>
+                        <p className="text-xs italic text-slate-500">{card.titleLatin}</p>
+                        <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+                          {card.answer}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-botanical-900/5 p-3 text-xs text-botanical-900">
+                        <span className="font-semibold">Tips Sehat: </span>
+                        {card.healthTip}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            ))}
-          </div>
+
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isMastered) setFcMastered((prev) => [...prev, card.id]);
+                    nextCard();
+                  }}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Sudah Paham →</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={nextCard}
+                  className="rounded-xl border border-ivory-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-ivory-50"
+                >
+                  Lewati
+                </button>
+              </div>
+            </div>
+          </aside>
         )}
       </div>
     );
   }
 
-  // Active Quiz Session — FULL-SCREEN 3D WITH FLOATING GLASS QUESTION CARD
+  // ================= MODE 2: LATIHAN BAHU KANAN & OTOT 3D =================
+  if (hubMode === 'shoulder_drill') {
+    const drillItems = SHOULDER_MUSCLE_ATTACHMENTS.slice(0, 8);
+    const item = drillItems[sdIdx];
+
+    const handlePickShoulderBone = (meshKey: string) => {
+      if (sdPickedBone || sdDone) return;
+      if (meshKey !== 'clavicle_r' && meshKey !== 'scapula_r' && meshKey !== 'humerus_r') return;
+      setSdPickedBone(meshKey);
+      if (meshKey === item.boneMeshKey) {
+        setSdScore((s) => s + 1);
+      }
+    };
+
+    const nextDrill = () => {
+      if (sdIdx >= drillItems.length - 1) {
+        setSdDone(true);
+      } else {
+        setSdIdx((i) => i + 1);
+        setSdPickedBone(null);
+      }
+    };
+
+    const isCorrect = sdPickedBone === item.boneMeshKey;
+
+    return (
+      <div className="relative h-[calc(100dvh-3.5rem)] w-full overflow-hidden sm:h-[calc(100vh-4rem)]">
+        <div className="absolute inset-0 h-full w-full">
+          <AnatomyViewport
+            mode="shoulder"
+            regions={regions}
+            showLabelsDefault={false}
+            highlightMeshOverride={sdPickedBone || null}
+            panelOpen={panelOpen}
+            mobileSheetExpanded={mobileSheetExpanded}
+            onTogglePanel={() => setPanelOpen((v) => !v)}
+            interactiveHint={
+              !sdDone && !sdPickedBone
+                ? 'Ketuk tulang bahu kanan (Selangka, Belikat, atau Lengan Atas) tempat otot ini menempel'
+                : null
+            }
+            onSelectMesh={(mk) => handlePickShoulderBone(mk)}
+          />
+        </div>
+
+        {panelOpen && (
+          <aside
+            className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[400px] ${
+              mobileSheetExpanded ? 'max-h-[50dvh]' : 'max-h-[52px] lg:max-h-none'
+            }`}
+          >
+            <div className="flex flex-1 flex-col justify-between overflow-y-auto p-5">
+              <div>
+                <div className="mb-3 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setHubMode('hub')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-botanical-800"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Pilih Latihan</span>
+                  </button>
+                  <span className="text-xs font-semibold text-botanical-800">
+                    Skor: {sdScore}/{drillItems.length}
+                  </span>
+                </div>
+
+                {sdDone ? (
+                  <div className="rounded-2xl bg-gradient-to-br from-botanical-900 to-botanical-700 p-6 text-white">
+                    <Award className="h-8 w-8 text-cyanGlow-400" />
+                    <h2 className="mt-3 font-serif text-2xl font-semibold">
+                      Latihan Bahu Selesai!
+                    </h2>
+                    <p className="mt-1 text-3xl font-bold">
+                      {Math.round((sdScore / drillItems.length) * 100)}%{' '}
+                      <span className="text-sm font-normal text-white/75">
+                        ({sdScore}/{drillItems.length} tepat)
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSdIdx(0);
+                        setSdPickedBone(null);
+                        setSdScore(0);
+                        setSdDone(false);
+                      }}
+                      className="mt-4 w-full rounded-xl bg-cyanGlow-400 py-2.5 text-xs font-bold text-botanical-950"
+                    >
+                      Latihan Ulang
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-ivory-300 bg-white p-4">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-cyanGlow-400/15 px-2.5 py-0.5 text-[10px] font-semibold text-botanical-800">
+                      <Crosshair className="h-3 w-3" /> Latihan Kompleks Bahu ({sdIdx + 1}/
+                      {drillItems.length})
+                    </span>
+                    <h2 className="mt-2.5 font-serif text-lg font-semibold text-botanical-900">
+                      Pada tulang bahu manakah{' '}
+                      <span className="text-botanical-700">{item.nameId}</span> ({item.nameLatin})
+                      menempel?
+                    </h2>
+                    <p className="mt-1.5 text-xs text-slate-600">
+                      Fungsi: {item.everydayFunction}
+                    </p>
+
+                    <div className="mt-3 grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { key: 'clavicle_r', label: 'Selangka' },
+                          { key: 'scapula_r', label: 'Belikat' },
+                          { key: 'humerus_r', label: 'Lengan Atas' },
+                        ] as const
+                      ).map((b) => (
+                        <button
+                          key={b.key}
+                          type="button"
+                          disabled={Boolean(sdPickedBone)}
+                          onClick={() => handlePickShoulderBone(b.key)}
+                          className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                            sdPickedBone === b.key
+                              ? isCorrect
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-rose-500 bg-rose-500 text-white'
+                              : 'border-ivory-300 bg-ivory-50 text-botanical-900 hover:bg-white'
+                          }`}
+                        >
+                          {b.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {sdPickedBone && (
+                      <div
+                        className={`mt-3 rounded-xl border p-3 text-xs ${
+                          isCorrect
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                            : 'border-rose-200 bg-rose-50 text-rose-900'
+                        }`}
+                      >
+                        <p className="font-semibold">
+                          {isCorrect ? 'Tepat sekali!' : 'Belum tepat.'}
+                        </p>
+                        <p className="mt-0.5">
+                          Lokasi: <strong>{item.areaLabel}</strong> ({item.attachmentType}).
+                        </p>
+                        <button
+                          type="button"
+                          onClick={nextDrill}
+                          className="mt-2.5 w-full rounded-lg bg-botanical-900 py-2 text-xs font-semibold text-white"
+                        >
+                          {sdIdx >= drillItems.length - 1 ? 'Lihat Hasil' : 'Soal Berikutnya →'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+    );
+  }
+
+  // ================= HUB: PILIH MODUL & MODE LATIHAN (EPITOME STYLE) =================
+  if (hubMode === 'hub' || !activeQuiz) {
+    return (
+      <div className="mx-auto w-full max-w-5xl flex-1 px-5 py-7 pb-24 sm:px-8">
+        <div className="mb-1.5 flex items-center gap-2">
+          <span className="h-[1.5px] w-5 bg-gold-500" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gold-600">
+            LATIHAN & KUIS INTERAKTIF 3D
+          </span>
+        </div>
+        <h1 className="font-serif text-3xl font-semibold text-botanical-900 sm:text-4xl">
+          Pilih Mode Latihan 3D
+        </h1>
+        <p className="mt-1.5 max-w-2xl text-sm text-slate-600 sm:text-[15px]">
+          Belajar lebih cepat dengan kartu ingat cepat (Flashcard 3D), latihan peta otot bahu kanan, atau ujian kuis 3D yang nilainya tercatat otomatis.
+        </p>
+
+        {/* Featured Interactive Practice Modes (Epitome Style Cards) */}
+        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              setFcIdx(0);
+              setFcRevealed(false);
+              setHubMode('flashcard');
+            }}
+            className="group flex items-center justify-between rounded-2xl bg-gradient-to-r from-botanical-900 to-botanical-700 p-5 text-left text-white shadow-md transition hover:brightness-110"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-cyanGlow-400">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-cyanGlow-400">
+                  MODE BELAJAR CEPAT
+                </p>
+                <p className="font-serif text-xl font-semibold">Flashcard 3D Rangka Tubuh</p>
+                <p className="mt-0.5 text-xs text-white/75">
+                  12 kartu visual 3D · Tebak nama, fungsi & tips sehat
+                </p>
+              </div>
+            </div>
+            <Play className="h-5 w-5 shrink-0 text-cyanGlow-400 transition group-hover:translate-x-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSdIdx(0);
+              setSdPickedBone(null);
+              setSdScore(0);
+              setSdDone(false);
+              setHubMode('shoulder_drill');
+            }}
+            className="group flex items-center justify-between rounded-2xl border border-botanical-700/25 bg-white p-5 text-left shadow-xs transition hover:border-botanical-700 hover:shadow-md"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-botanical-900/10 text-botanical-800">
+                <Layers className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-gold-600">
+                  MODUL TERPADU BAHU KANAN
+                </p>
+                <p className="font-serif text-xl font-semibold text-botanical-900">
+                  Latihan Bahu & Peta Otot
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  3 tulang CT · Ketuk lokasi perlekatan otot bahu di 3D
+                </p>
+              </div>
+            </div>
+            <Play className="h-5 w-5 shrink-0 text-botanical-800 transition group-hover:translate-x-1" />
+          </button>
+        </div>
+
+        {/* Official Scored 3D Quizzes (Saved to PostgreSQL) */}
+        <div className="mt-8">
+          <h2 className="font-serif text-2xl font-semibold text-botanical-900">
+            Ujian Kuis 3D (Tercatat di Progres & Nilai)
+          </h2>
+          {loadingList ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="h-52 animate-pulse rounded-2xl border border-ivory-300 bg-white/70"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {quizzes.map((quiz) => (
+                <div
+                  key={quiz.id}
+                  className="flex flex-col justify-between rounded-2xl border border-ivory-300 bg-white p-5 shadow-2xs transition hover:border-botanical-700/40 hover:shadow-md"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-botanical-900/5 px-2.5 py-0.5 text-[11px] font-semibold text-botanical-800">
+                        {quiz.region?.nameId || 'Semua Bagian'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                        <Clock className="h-3.5 w-3.5" />
+                        {quiz.durationMinutes} mnt
+                      </span>
+                    </div>
+
+                    <h3 className="mt-3 font-serif text-xl font-semibold leading-snug text-botanical-900">
+                      {quiz.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                      {quiz.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 border-t border-ivory-200 pt-4">
+                    <div className="mb-3 flex items-center justify-between text-xs text-slate-500">
+                      <span>{quiz.questionCount} soal</span>
+                      {quiz.bestAttempt ? (
+                        <span className="font-semibold text-emerald-700">
+                          Skor terbaik: {quiz.bestAttempt.percentage}%
+                        </span>
+                      ) : (
+                        <span>Belum dikerjakan</span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => startQuiz(quiz.id)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-botanical-900 py-2.5 text-xs font-semibold text-white transition hover:bg-botanical-800"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>{quiz.bestAttempt ? 'Coba Lagi' : 'Mulai Kuis'}</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ================= MODE 3: ACTIVE SCORED 3D QUIZ =================
   const highlightMesh =
     currentQuestion?.questionType === 'IDENTIFY_3D'
       ? selectedAnswer || null
@@ -208,7 +593,6 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] w-full overflow-hidden sm:h-[calc(100vh-4rem)]">
-      {/* FULL-SCREEN 3D STAGE */}
       <div className="absolute inset-0 h-full w-full">
         <AnatomyViewport
           mode="skeleton"
@@ -227,7 +611,6 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
         />
       </div>
 
-      {/* FLOATING GLASS QUIZ PANEL */}
       {panelOpen && (
         <aside
           className={`fixed bottom-[62px] left-2 right-2 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[410px] ${
@@ -237,24 +620,27 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
           <button
             type="button"
             onClick={() => setMobileSheetExpanded((v) => !v)}
-            className="flex shrink-0 items-center justify-between border-b border-ivory-200 bg-ivory-50/90 px-4 py-3 text-left lg:hidden"
+            className="flex shrink-0 flex-col border-b border-ivory-200 bg-ivory-50/95 px-4 pb-2.5 pt-2 text-left lg:hidden"
           >
-            <span className="text-xs font-semibold text-botanical-900">
-              {submission
-                ? `Hasil: ${submission.attempt.percentage}%`
-                : `Soal ${currentIdx + 1}/${activeQuiz.questions.length}`}
-            </span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-botanical-700">
-              {mobileSheetExpanded ? (
-                <>
-                  Lihat 3D <ChevronDown className="h-4 w-4" />
-                </>
-              ) : (
-                <>
-                  Buka Soal <ChevronUp className="h-4 w-4" />
-                </>
-              )}
-            </span>
+            <span className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-slate-300" />
+            <div className="flex w-full items-center justify-between">
+              <span className="text-xs font-semibold text-botanical-900">
+                {submission
+                  ? `Hasil: ${submission.attempt.percentage}%`
+                  : `Soal ${currentIdx + 1}/${activeQuiz.questions.length}`}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-botanical-700">
+                {mobileSheetExpanded ? (
+                  <>
+                    Lihat 3D <ChevronDown className="h-4 w-4" />
+                  </>
+                ) : (
+                  <>
+                    Buka Soal <ChevronUp className="h-4 w-4" />
+                  </>
+                )}
+              </span>
+            </div>
           </button>
 
           <div className="flex flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
@@ -264,6 +650,7 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
                 onClick={() => {
                   setActiveQuiz(null);
                   setSubmission(null);
+                  setHubMode('hub');
                 }}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-botanical-800 hover:text-botanical-600"
               >

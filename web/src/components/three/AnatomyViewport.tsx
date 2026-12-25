@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Sun,
   Tag,
 } from 'lucide-react';
 import {
@@ -163,6 +164,13 @@ const HoverTooltipBanner = React.forwardRef<
 
 export interface AnatomyViewportProps {
   mode?: 'skeleton' | 'shoulder';
+  onlyMeshKey?: string | null;
+  shoulderJointFocus?: 'all' | 'AC' | 'GH';
+  customDirectionOverride?: [number, number, number] | null;
+  showCartilage?: boolean;
+  onToggleCartilage?: () => void;
+  sideLight?: boolean;
+  onToggleSideLight?: () => void;
   regions: Region[];
   activeRegionSlug?: string | null;
   activeStructure?: AnatomicalStructure | null;
@@ -186,6 +194,13 @@ export interface AnatomyViewportProps {
 
 export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   mode = 'skeleton',
+  onlyMeshKey = null,
+  shoulderJointFocus = 'all',
+  customDirectionOverride = null,
+  showCartilage = true,
+  onToggleCartilage,
+  sideLight = false,
+  onToggleSideLight,
   regions,
   activeRegionSlug,
   activeStructure,
@@ -229,12 +244,11 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   }, []);
 
   const { desiredPosition, desiredTarget } = useMemo(() => {
-    const [dx, dy, dz] = getDirectionForPreset(preset);
+    const [dx, dy, dz] = customDirectionOverride || getDirectionForPreset(preset);
     const dirVec = new THREE.Vector3(dx, dy, dz).normalize();
 
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
     const xShift = isDesktop && panelOpen ? 0.32 : 0;
-    // On mobile: lift skeleton cleanly into upper visible half when bottom sheet is open!
     const yShift = !isDesktop ? (mobileSheetExpanded ? -0.78 : -0.18) : 0;
 
     if (!bounds) {
@@ -249,9 +263,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     }
 
     if (mode === 'shoulder') {
-      const dist = Math.max(1.35, bounds.shoulder.radius * (isDesktop ? 3.1 : 3.4));
+      const dist = Math.max(1.35, bounds.shoulder.radius * (isDesktop ? 3.05 : 3.35));
       const tX = isDesktop && panelOpen ? 0.16 : 0;
       const tY = !isDesktop && mobileSheetExpanded ? -0.22 : 0;
+      return {
+        desiredTarget: [tX, tY, 0] as [number, number, number],
+        desiredPosition: [tX + dirVec.x * dist, tY + dirVec.y * dist, dirVec.z * dist] as [
+          number,
+          number,
+          number,
+        ],
+      };
+    }
+
+    if (onlyMeshKey && bounds.structures[onlyMeshKey]) {
+      const st = bounds.structures[onlyMeshKey];
+      const dist = Math.max(0.95, Math.min(2.6, st.radius * 2.75));
+      const tX = isDesktop && panelOpen ? dist * 0.1 : 0;
+      const tY = !isDesktop && mobileSheetExpanded ? -dist * 0.18 : 0;
       return {
         desiredTarget: [tX, tY, 0] as [number, number, number],
         desiredPosition: [tX + dirVec.x * dist, tY + dirVec.y * dist, dirVec.z * dist] as [
@@ -318,7 +347,18 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         target[2] + dirVec.z * fullDist,
       ] as [number, number, number],
     };
-  }, [bounds, mode, preset, effectiveMeshKey, activeRegion, activeLandmark, panelOpen, mobileSheetExpanded]);
+  }, [
+    bounds,
+    mode,
+    onlyMeshKey,
+    customDirectionOverride,
+    preset,
+    effectiveMeshKey,
+    activeRegion,
+    activeLandmark,
+    panelOpen,
+    mobileSheetExpanded,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -523,6 +563,38 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           </div>
         )}
 
+        {onToggleCartilage && (
+          <button
+            type="button"
+            onClick={onToggleCartilage}
+            title="Simulasi tulang rawan (kartilago)"
+            className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium backdrop-blur-md transition sm:flex ${
+              showCartilage
+                ? 'border-cyanGlow-400/50 bg-cyanGlow-400/15 text-cyanGlow-400'
+                : 'border-white/15 bg-botanical-950/80 text-white/70 hover:text-white'
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${showCartilage ? 'bg-cyanGlow-400' : 'bg-white/40'}`} />
+            <span>Kartilago</span>
+          </button>
+        )}
+
+        {onToggleSideLight && (
+          <button
+            type="button"
+            onClick={onToggleSideLight}
+            title="Cahaya samping tajam untuk melihat relief & lekukan tulang"
+            className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium backdrop-blur-md transition sm:flex ${
+              sideLight
+                ? 'border-amber-300/60 bg-amber-400/15 text-amber-200'
+                : 'border-white/15 bg-botanical-950/80 text-white/70 hover:text-white'
+            }`}
+          >
+            <Sun className="h-3.5 w-3.5" />
+            <span>Cahaya Samping</span>
+          </button>
+        )}
+
         {mode === 'shoulder' && (
           <span className="rounded-full border border-gold-500/45 bg-gold-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 backdrop-blur-md">
             Sendi Bahu Kanan · 3D Detail
@@ -560,13 +632,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             toneMappingExposure: 1.08,
           }}
         >
-          {/* Streamlined 3-light medical rig (45% lighter fragment shader, identical visual richness!) */}
-          <hemisphereLight args={['#fffaf0', '#0a2626', 0.95]} />
-          <directionalLight position={[4.5, 6, 5.5]} intensity={1.45} color="#fff7eb" />
-          <directionalLight position={[-5, 2.5, -4]} intensity={0.9} color="#6ce6d4" />
+          {/* Streamlined 3-light medical rig + Raking Side Light mode for bone surface relief! */}
+          <hemisphereLight args={['#fffaf0', '#0a2626', sideLight ? 0.42 : 0.95]} />
+          <directionalLight
+            position={sideLight ? [8.5, 1.5, 1.2] : [4.5, 6, 5.5]}
+            intensity={sideLight ? 2.15 : 1.45}
+            color="#fff7eb"
+          />
+          <directionalLight
+            position={sideLight ? [-7.5, -1.5, -2.5] : [-5, 2.5, -4]}
+            intensity={sideLight ? 0.55 : 0.9}
+            color="#6ce6d4"
+          />
 
           <SkeletonScene
             mode={mode}
+            onlyMeshKey={onlyMeshKey}
+            shoulderJointFocus={shoulderJointFocus}
+            showCartilage={showCartilage}
             activeRegionGroup={activeRegion?.meshGroupKey || null}
             activeMeshKey={effectiveMeshKey}
             hoveredRegionGroup={hoveredRegion?.meshGroupKey || null}
@@ -581,6 +664,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           {/* 3D Region Callouts */}
           {bounds &&
             mode === 'skeleton' &&
+            !onlyMeshKey &&
             showLabels &&
             !activeStructure &&
             !highlightMeshOverride &&

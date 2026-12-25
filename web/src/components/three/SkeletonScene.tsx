@@ -87,12 +87,23 @@ const SHARED_MATERIALS = {
     depthWrite: false,
   }),
   jointHalo: new THREE.MeshStandardMaterial({
-    color: '#e5b85b',
-    emissive: '#b58d3d',
-    emissiveIntensity: 0.45,
+    color: '#c9d8dc',
+    emissive: '#38bdf8',
+    emissiveIntensity: 0.25,
     transparent: true,
-    opacity: 0.34,
-    roughness: 0.2,
+    opacity: 0.42,
+    roughness: 0.16,
+    metalness: 0.15,
+    depthWrite: false,
+  }),
+  jointHaloActive: new THREE.MeshStandardMaterial({
+    color: '#5ef2dc',
+    emissive: '#14b8a6',
+    emissiveIntensity: 0.65,
+    transparent: true,
+    opacity: 0.56,
+    roughness: 0.14,
+    metalness: 0.15,
     depthWrite: false,
   }),
 };
@@ -251,6 +262,9 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
 
 export interface SkeletonSceneProps {
   mode?: 'skeleton' | 'shoulder';
+  onlyMeshKey?: string | null;
+  shoulderJointFocus?: 'all' | 'AC' | 'GH';
+  showCartilage?: boolean;
   activeRegionGroup?: string | null;
   activeMeshKey?: string | null;
   hoveredRegionGroup?: string | null;
@@ -269,6 +283,9 @@ export interface SkeletonSceneProps {
 export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
   ({
     mode = 'skeleton',
+    onlyMeshKey = null,
+    shoulderJointFocus = 'all',
+    showCartilage = true,
     activeRegionGroup,
     activeMeshKey,
     hoveredRegionGroup,
@@ -311,16 +328,44 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     useEffect(() => {
       hoveredMeshRef.current = null;
       invalidate();
-    }, [mode, activeRegionGroup, activeMeshKey, hoveredRegionGroup, renderMode, hiddenMeshKeys, explodedFactor, invalidate]);
+    }, [
+      mode,
+      onlyMeshKey,
+      shoulderJointFocus,
+      showCartilage,
+      activeRegionGroup,
+      activeMeshKey,
+      hoveredRegionGroup,
+      renderMode,
+      hiddenMeshKeys,
+      explodedFactor,
+      invalidate,
+    ]);
 
     const hiddenSet = useMemo(() => new Set(hiddenMeshKeys), [hiddenMeshKeys]);
 
     const visibleBones = useMemo(() => {
       if (!data) return [];
-      return mode === 'shoulder'
-        ? data.bones.filter((b) => b.classification.isRightShoulder)
-        : data.bones;
-    }, [data, mode]);
+      if (mode === 'shoulder') {
+        return data.bones.filter((b) => b.classification.isRightShoulder);
+      }
+      if (onlyMeshKey) {
+        // In single-bone Studio inspection mode, show right side for paired upper/lower limb bones for ultra-clear inspection
+        const matching = data.bones.filter((b) => b.classification.meshKey === onlyMeshKey);
+        const rightOnly = matching.filter((b) => b.nodeName.toLowerCase().startsWith('right-'));
+        return rightOnly.length > 0 ? rightOnly : matching;
+      }
+      return data.bones;
+    }, [data, mode, onlyMeshKey]);
+
+    const singleBoneCenter = useMemo<[number, number, number] | null>(() => {
+      if (!data || !onlyMeshKey || visibleBones.length === 0) return null;
+      const bx = new THREE.Box3();
+      for (const b of visibleBones) bx.union(b.box);
+      const c = new THREE.Vector3();
+      bx.getCenter(c);
+      return [c.x, c.y, c.z];
+    }, [data, onlyMeshKey, visibleBones]);
 
     if (!data) {
       return null;
@@ -329,7 +374,11 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     const [fcx, fcy, fcz] = data.fullCenter;
     const [scx, scy, scz] = data.bounds.shoulder.center;
     const groupPosition: [number, number, number] =
-      mode === 'shoulder' ? [-fcx - scx, -fcy - scy, -fcz - scz] : [-fcx, -fcy, -fcz];
+      mode === 'shoulder'
+        ? [-fcx - scx, -fcy - scy, -fcz - scz]
+        : singleBoneCenter
+          ? [-fcx - singleBoneCenter[0], -fcy - singleBoneCenter[1], -fcz - singleBoneCenter[2]]
+          : [-fcx, -fcy, -fcz];
 
     return (
       <group position={groupPosition}>
@@ -339,15 +388,29 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
           if (hiddenSet.has(meshKey)) {
             return null;
           }
+          if (!showCartilage && isCartilage) {
+            return null;
+          }
+
+          const isJointFocused =
+            mode === 'shoulder' &&
+            ((shoulderJointFocus === 'AC' &&
+              (meshKey === 'clavicle_r' || meshKey === 'scapula_r')) ||
+              (shoulderJointFocus === 'GH' &&
+                (meshKey === 'scapula_r' || meshKey === 'humerus_r')));
 
           const isHighlighted =
-            activeMeshKey === meshKey || (!activeMeshKey && activeRegionGroup === regionGroup);
+            !onlyMeshKey &&
+            (activeMeshKey === meshKey ||
+              (!activeMeshKey && activeRegionGroup === regionGroup) ||
+              isJointFocused);
           const isRegionHovered =
             Boolean(hoveredRegionGroup) && hoveredRegionGroup === regionGroup;
           const isIsolateDimmed =
-            renderMode === 'isolate' &&
-            Boolean(activeMeshKey || activeRegionGroup) &&
-            !isHighlighted;
+            (renderMode === 'isolate' &&
+              Boolean(activeMeshKey || activeRegionGroup) &&
+              !isHighlighted) ||
+            (mode === 'shoulder' && shoulderJointFocus !== 'all' && !isJointFocused);
 
           let mat: THREE.Material = isCartilage
             ? SHARED_MATERIALS.cartilageNormal
@@ -434,7 +497,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
           );
         })}
 
-        {mode === 'shoulder' && (
+        {mode === 'shoulder' && showCartilage && (
           <>
             <mesh
               position={[
@@ -442,9 +505,13 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
                 data.shoulderJointPositions.glenohumeral[1] + fcy,
                 data.shoulderJointPositions.glenohumeral[2] + fcz,
               ]}
-              material={SHARED_MATERIALS.jointHalo}
+              material={
+                shoulderJointFocus === 'GH'
+                  ? SHARED_MATERIALS.jointHaloActive
+                  : SHARED_MATERIALS.jointHalo
+              }
             >
-              <sphereGeometry args={[0.085, 20, 20]} />
+              <sphereGeometry args={[0.088, 22, 22]} />
             </mesh>
             <mesh
               position={[
@@ -452,9 +519,13 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
                 data.shoulderJointPositions.acromioclavicular[1] + fcy,
                 data.shoulderJointPositions.acromioclavicular[2] + fcz,
               ]}
-              material={SHARED_MATERIALS.jointHalo}
+              material={
+                shoulderJointFocus === 'AC'
+                  ? SHARED_MATERIALS.jointHaloActive
+                  : SHARED_MATERIALS.jointHalo
+              }
             >
-              <sphereGeometry args={[0.048, 16, 16]} />
+              <sphereGeometry args={[0.052, 18, 18]} />
             </mesh>
           </>
         )}
