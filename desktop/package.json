@@ -26,6 +26,7 @@
       "app-dist/models/**"
     ],
     "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "portable",
