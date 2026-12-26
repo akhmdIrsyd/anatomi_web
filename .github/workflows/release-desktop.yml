@@ -1,0 +1,68 @@
+name: Build & Release Desktop App (Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & Build Web Frontend
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install & Package Desktop Windows Portable (.exe)
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:win
+
+      - name: Determine Release Tag
+        id: tag
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            echo "name=${{ github.event.inputs.tag }}" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "name=${{ github.ref_name }}" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Publish GitHub Release with Portable .exe
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: Anatomica 3D Desktop ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          body: |
+            ## Anatomica 3D — Aplikasi Desktop Windows (Offline & Online)
+
+            Klik file **`Anatomica-3D-Desktop-Portable.exe`** di bawah untuk langsung menjalankan aplikasi tanpa perlu instalasi Node.js atau Docker.
+
+            ### Fitur Utama
+            - **100% Jalan Offline (Mode Guest)**: Atlas 3D 199 tulang CT (*BodyParts3D*), Kompleks Bahu 69 penanda TA2, Studio 3D, Praktikum 5 Mode & OSPE 3 stasiun, serta 8 Kasus Klinis berrujukan.
+            - **Mode Online & Auto-Sync**: Login akun **Mahasiswa**, **Dokter / Dosen**, dan **Admin**, kelola kelas aktif, reset password mahasiswa, dan sinkron nilai otomatis ke PostgreSQL.
+            - **Catatan Windows SmartScreen**: Jika Windows menampilkan peringatan pertama kali, klik **More info → Run anyway**.
+          files: |
+            desktop/release/Anatomica-3D-Desktop-Portable.exe
