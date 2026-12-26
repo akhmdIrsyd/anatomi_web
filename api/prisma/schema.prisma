@@ -57,8 +57,9 @@ model Classroom {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  createdBy   User     @relation("ClassroomCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  members     User[]   @relation("ClassroomMembers")
+  createdBy   User            @relation("ClassroomCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members     User[]          @relation("ClassroomMembers")
+  quizzes     PracticumQuiz[]
 
   @@map("classrooms")
 }
@@ -146,6 +147,7 @@ model PracticumQuiz {
   title           String
   description     String
   regionId        String?        @map("region_id")
+  classroomId     String?        @map("classroom_id")
   createdById     String         @map("created_by_id")
   durationMinutes Int            @default(15) @map("duration_minutes")
   isPublished     Boolean        @default(true) @map("is_published")
@@ -153,6 +155,7 @@ model PracticumQuiz {
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
   region          Region?        @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  classroom       Classroom?     @relation(fields: [classroomId], references: [id], onDelete: SetNull)
   createdBy       User           @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Cascade)
   questions       QuizQuestion[]
   attempts        QuizAttempt[]

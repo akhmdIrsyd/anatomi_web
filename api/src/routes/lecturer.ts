@@ -42,6 +42,7 @@ router.get('/overview', async (_req, res) => {
         orderBy: { createdAt: 'desc' },
         include: {
           region: { select: { nameId: true } },
+          classroom: { select: { id: true, name: true, code: true } },
           _count: { select: { questions: true, attempts: true } },
         },
       }),
@@ -121,6 +122,9 @@ router.get('/overview', async (_req, res) => {
         durationMinutes: q.durationMinutes,
         isPublished: q.isPublished,
         regionName: q.region?.nameId || 'Semua Bagian',
+        classroomId: q.classroomId,
+        classroomCode: q.classroom?.code || null,
+        classroomName: q.classroom?.name || null,
         questionCount: q._count.questions,
         attemptCount: q._count.attempts,
         createdAt: q.createdAt,
@@ -492,6 +496,7 @@ const createQuizSchema = z.object({
   title: z.string().min(3, 'Judul kuis minimal 3 karakter'),
   description: z.string().min(5, 'Deskripsi minimal 5 karakter'),
   regionId: z.string().optional().nullable(),
+  classroomId: z.string().optional().nullable(),
   durationMinutes: z.number().int().min(3).max(120).default(15),
   isPublished: z.boolean().default(true),
   questions: z
@@ -521,6 +526,7 @@ router.post('/quizzes', async (req, res) => {
         title: parsed.data.title.trim(),
         description: parsed.data.description.trim(),
         regionId: parsed.data.regionId || null,
+        classroomId: parsed.data.classroomId || null,
         createdById: req.user!.userId,
         durationMinutes: parsed.data.durationMinutes,
         isPublished: parsed.data.isPublished,
@@ -578,49 +584,156 @@ router.delete('/quizzes/:id', async (req, res) => {
   }
 });
 
-router.get('/export/grades', async (_req, res) => {
+const escapeCsvCell = (v: string | number | null | undefined) => {
+  const str = String(v ?? '');
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+};
+
+router.get('/export/progress', async (req, res) => {
   try {
-    const attempts = await prisma.quizAttempt.findMany({
-      orderBy: { completedAt: 'desc' },
-      include: {
-        user: {
-          select: {
-            fullName: true,
-            identifierNumber: true,
-            email: true,
-            role: true,
-            classroom: { select: { name: true, code: true } },
+    const rawClassId = typeof req.query.classroomId === 'string' ? req.query.classroomId.trim() : '';
+    const filterByClass = rawClassId && rawClassId !== 'ALL';
+
+    const [classroom, structuresCount, learners] = await Promise.all([
+      filterByClass
+        ? prisma.classroom.findUnique({ where: { id: rawClassId }, select: { code: true, name: true } })
+        : Promise.resolve(null),
+      prisma.anatomicalStructure.count(),
+      prisma.user.findMany({
+        where: {
+          role: UserRole.STUDENT,
+          ...(filterByClass ? { classroomId: rawClassId } : {}),
+        },
+        orderBy: [{ classroom: { code: 'asc' } }, { fullName: 'asc' }],
+        select: {
+          fullName: true,
+          email: true,
+          identifierNumber: true,
+          isActive: true,
+          classroom: { select: { name: true, code: true } },
+          studyProgress: { select: { status: true } },
+          quizAttempts: {
+            orderBy: { completedAt: 'desc' },
+            select: { percentage: true, completedAt: true },
           },
         },
-        quiz: { select: { title: true } },
-      },
+      }),
+    ]);
+
+    const header = [
+      'NIM',
+      'Nama Lengkap',
+      'Email',
+      'Kode Kelas',
+      'Nama Kelas',
+      'Status Akun',
+      'Struktur Dikuasai',
+      'Total Struktur',
+      'Progres Jelajah (%)',
+      'Jumlah Kuis Kelas',
+      'Rata-rata Nilai (%)',
+      'Pengerjaan Terakhir',
+    ];
+
+    const rows = learners.map((s) => {
+      const mastered = s.studyProgress.filter((p) => p.status === 'MASTERED').length;
+      const masteryPct = structuresCount > 0 ? Math.round((mastered / structuresCount) * 100) : 0;
+      const avgScore =
+        s.quizAttempts.length > 0
+          ? Math.round(
+              s.quizAttempts.reduce((acc, a) => acc + a.percentage, 0) / s.quizAttempts.length
+            )
+          : '';
+      const lastDate = s.quizAttempts[0]?.completedAt
+        ? s.quizAttempts[0].completedAt.toISOString()
+        : '';
+
+      return [
+        escapeCsvCell(s.identifierNumber),
+        escapeCsvCell(s.fullName),
+        escapeCsvCell(s.email),
+        escapeCsvCell(s.classroom?.code || '-'),
+        escapeCsvCell(s.classroom?.name || 'Tanpa Kelas'),
+        escapeCsvCell(s.isActive ? 'Aktif' : 'Nonaktif'),
+        mastered,
+        structuresCount,
+        masteryPct,
+        s.quizAttempts.length,
+        avgScore,
+        escapeCsvCell(lastDate),
+      ];
     });
 
-    const escapeCsv = (v: string | number | null | undefined) => {
-      const str = String(v ?? '');
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    };
+    const slug = classroom?.code ? classroom.code.replace(/[^A-Za-z0-9_-]/g, '') : 'semua-kelas';
+    const csv = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="progres-nilai-${slug}.csv"`);
+    res.send(csv);
+  } catch (err) {
+    console.error('Export progress error:', err);
+    res.status(500).json({ error: 'Gagal mengekspor data progres & nilai.' });
+  }
+});
 
-    const header = ['NIM/ID', 'Nama', 'Peran', 'Kelas', 'Email', 'Kuis', 'Skor', 'Total Soal', 'Nilai (%)', 'Tanggal'];
+router.get('/export/grades', async (req, res) => {
+  try {
+    const rawClassId = typeof req.query.classroomId === 'string' ? req.query.classroomId.trim() : '';
+    const filterByClass = rawClassId && rawClassId !== 'ALL';
+
+    const [classroom, attempts] = await Promise.all([
+      filterByClass
+        ? prisma.classroom.findUnique({ where: { id: rawClassId }, select: { code: true } })
+        : Promise.resolve(null),
+      prisma.quizAttempt.findMany({
+        where: filterByClass ? { user: { classroomId: rawClassId } } : undefined,
+        orderBy: { completedAt: 'desc' },
+        include: {
+          user: {
+            select: {
+              fullName: true,
+              identifierNumber: true,
+              email: true,
+              role: true,
+              classroom: { select: { name: true, code: true } },
+            },
+          },
+          quiz: { select: { title: true } },
+        },
+      }),
+    ]);
+
+    const header = [
+      'NIM/ID',
+      'Nama',
+      'Kode Kelas',
+      'Nama Kelas',
+      'Email',
+      'Kuis Online Kelas',
+      'Skor',
+      'Total Soal',
+      'Nilai (%)',
+      'Tanggal',
+    ];
     const rows = attempts.map((a) => [
-      escapeCsv(a.user.identifierNumber),
-      escapeCsv(a.user.fullName),
-      escapeCsv(a.user.role),
-      escapeCsv(a.user.classroom ? `${a.user.classroom.name} (${a.user.classroom.code})` : '-'),
-      escapeCsv(a.user.email),
-      escapeCsv(a.quiz.title),
+      escapeCsvCell(a.user.identifierNumber),
+      escapeCsvCell(a.user.fullName),
+      escapeCsvCell(a.user.classroom?.code || '-'),
+      escapeCsvCell(a.user.classroom?.name || 'Tanpa Kelas'),
+      escapeCsvCell(a.user.email),
+      escapeCsvCell(a.quiz.title),
       a.score,
       a.totalQuestions,
       a.percentage,
-      escapeCsv(a.completedAt.toISOString()),
+      escapeCsvCell(a.completedAt.toISOString()),
     ]);
 
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const slug = classroom?.code ? classroom.code.replace(/[^A-Za-z0-9_-]/g, '') : 'semua-kelas';
+    const csv = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="rekap-nilai-anatomica.csv"');
+    res.setHeader('Content-Disposition', `attachment; filename="rekap-kuis-${slug}.csv"`);
     res.send(csv);
   } catch (err) {
     console.error('Export grades error:', err);

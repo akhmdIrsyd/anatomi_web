@@ -40,7 +40,8 @@ interface PracticumViewProps {
 
 type ModuleKey = ComplexId | 'all';
 type PracticeModeId = 'explore' | 'identify' | 'find' | 'challenge' | 'ospe';
-type HubTab = 'practice' | 'clinical' | 'exam';
+type HubTrack = 'offline_practice' | 'online_class';
+type OfflineSubTab = 'modes' | 'clinical';
 
 type ActiveActivity =
   | { type: 'hub' }
@@ -150,14 +151,15 @@ interface GeneratedTask {
 }
 
 export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
-  const { isOfflineGuest } = useAuth();
+  const { user, isOnline, isOfflineGuest } = useAuth();
   const [quizzes, setQuizzes] = useState<PracticumQuizListItem[]>([]);
   const [loadingQuizzes, setLoadingQuizzes] = useState(true);
 
   const [panelOpen, setPanelOpen] = useState(true);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(true);
 
-  const [hubTab, setHubTab] = useState<HubTab>('practice');
+  const [hubTrack, setHubTrack] = useState<HubTrack>('offline_practice');
+  const [offlineSubTab, setOfflineSubTab] = useState<OfflineSubTab>('modes');
   const [selectedModule, setSelectedModule] = useState<ModuleKey>('shoulder');
   const [activity, setActivity] = useState<ActiveActivity>({ type: 'hub' });
 
@@ -204,14 +206,21 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
   }, [activity, selectedModule]);
 
   const loadQuizzes = () => {
+    if (isOfflineGuest || !isOnline) {
+      setQuizzes([]);
+      setLoadingQuizzes(false);
+      return;
+    }
+    setLoadingQuizzes(true);
     apiRequest<{ quizzes: PracticumQuizListItem[] }>('/practicum/quizzes')
       .then((res) => setQuizzes(res.quizzes || []))
+      .catch(() => setQuizzes([]))
       .finally(() => setLoadingQuizzes(false));
   };
 
   useEffect(() => {
     loadQuizzes();
-  }, []);
+  }, [isOnline, isOfflineGuest, user?.classroomId]);
 
   useEffect(() => {
     if (activity.type !== 'epitome' || sessionDone) return;
@@ -648,8 +657,8 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
     }
 
     // 4. HUB PREVIEW: Show the currently selected module's 3D complex!
-    const isHubExam = hubTab === 'exam';
-    const isHubClinical = hubTab === 'clinical';
+    const isHubExam = hubTrack === 'online_class';
+    const isHubClinical = hubTrack === 'offline_practice' && offlineSubTab === 'clinical';
     const hubMode = isHubClinical
       ? 'shoulder'
       : isHubExam || selectedModule === 'all'
@@ -669,7 +678,7 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
       alwaysShowPartPins: false,
       highlightMeshOverride: null,
       renderMode: 'normal',
-      hint: 'Pilih cakupan materi & mode praktikum',
+      hint: isHubExam ? 'Kuis Kelas (Online)' : 'Kuis Latihan (Bisa Offline)',
     };
   }, [
     activity,
@@ -689,7 +698,8 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
     dbReviewMeshKey,
     dbQIdx,
     dbAnswers,
-    hubTab,
+    hubTrack,
+    offlineSubTab,
     selectedModule,
   ]);
 
@@ -783,182 +793,240 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
         </button>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-          {/* ================= CLEAN 3-TAB HUB ================= */}
+          {/* ================= CLEAN 2-TRACK HUB: OFFLINE PRACTICE vs ONLINE CLASS QUIZ ================= */}
           {activity.type === 'hub' && (
             <div className="space-y-4">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-600">
-                  PRAKTIKUM 3D
+                  PRAKTIKUM & KUIS 3D
                 </p>
                 <h1 className="font-serif text-2xl font-bold text-botanical-950">
-                  Pilih latihan
+                  Pilih jenis kuis
                 </h1>
               </div>
 
-              {/* 3-Tab Segmented Navigation */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-ivory-200 p-1">
-                {(
-                  [
-                    { id: 'practice', label: 'Latihan 3D' },
-                    { id: 'clinical', label: 'Kasus (8)' },
-                    { id: 'exam', label: 'Ujian Kelas' },
-                  ] as { id: HubTab; label: string }[]
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setHubTab(t.id)}
-                    className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                      hubTab === t.id
-                        ? 'bg-white text-botanical-950 shadow-sm'
-                        : 'text-[#4E6268] hover:text-botanical-950'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+              {/* 2-Track Main Separation: Kuis Latihan (Offline) | Kuis Kelas (Online) */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-ivory-200 p-1">
+                <button
+                  type="button"
+                  onClick={() => setHubTrack('offline_practice')}
+                  className={`flex flex-col items-center rounded-lg px-2 py-2 text-center transition ${
+                    hubTrack === 'offline_practice'
+                      ? 'bg-white text-botanical-950 shadow-sm'
+                      : 'text-[#4E6268] hover:text-botanical-950'
+                  }`}
+                >
+                  <span className="text-xs font-bold">Kuis Latihan</span>
+                  <span className="mt-0.5 text-[10px] font-medium text-[#0F635D]">
+                    Bisa Offline · Mandiri
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHubTrack('online_class')}
+                  className={`flex flex-col items-center rounded-lg px-2 py-2 text-center transition ${
+                    hubTrack === 'online_class'
+                      ? 'bg-white text-botanical-950 shadow-sm'
+                      : 'text-[#4E6268] hover:text-botanical-950'
+                  }`}
+                >
+                  <span className="text-xs font-bold">Kuis Kelas</span>
+                  <span className="mt-0.5 text-[10px] font-medium text-gold-600">
+                    Online · Nilai Kelas
+                  </span>
+                </button>
               </div>
 
-              {/* TAB 1: LATIHAN 3D (ALL 6 COMPLEXES + RANGKA 199) */}
-              {hubTab === 'practice' && (
+              {/* TRACK 1: KUIS LATIHAN (OFFLINE & MANDIRI) */}
+              {hubTrack === 'offline_practice' && (
                 <div className="space-y-3.5">
-                  <div>
-                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#86969B]">
-                      Cakupan materi (6 Kompleks + Rangka)
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {MODULE_OPTIONS.map((m) => (
-                        <button
-                          key={m.key}
-                          type="button"
-                          onClick={() => setSelectedModule(m.key)}
-                          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                            selectedModule === m.key
-                              ? 'bg-botanical-950 text-white'
-                              : 'border border-ivory-300 bg-white text-[#4E6268] hover:border-botanical-700 hover:text-botanical-950'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex items-center justify-between rounded-xl border border-ivory-300 bg-white px-3 py-2 text-[11px] text-[#4E6268]">
+                    <span>Tersedia penuh saat offline · Nilai latihan lokal</span>
+                    <span className="shrink-0 rounded-full bg-[#EBF5F3] px-2 py-0.5 text-[10px] font-bold text-[#0F635D]">
+                      Offline OK
+                    </span>
                   </div>
 
-                  <div className="divide-y divide-ivory-200 overflow-hidden rounded-2xl border border-ivory-300 bg-white">
-                    {EPITOME_PRACTICE_MODES.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => startEpitomeMode(selectedModule, m.id)}
-                        className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-ivory-50"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-botanical-950">{m.title}</span>
-                            {m.id === 'challenge' && (
-                              <span className="rounded bg-ivory-200 px-1.5 py-0.5 text-[10px] font-bold text-gold-600">
-                                15d
-                              </span>
-                            )}
-                            {m.id === 'ospe' && (
-                              <span className="rounded bg-[#EBF5F3] px-1.5 py-0.5 text-[10px] font-bold text-[#0F635D]">
-                                3 Stasiun
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-xs text-[#4E6268]">{m.summary}</p>
+                  {/* Inner Switch: 5 Mode 3D | 8 Kasus Klinis */}
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-ivory-300 bg-white p-1">
+                    <button
+                      type="button"
+                      onClick={() => setOfflineSubTab('modes')}
+                      className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                        offlineSubTab === 'modes'
+                          ? 'bg-botanical-950 text-white'
+                          : 'text-[#4E6268] hover:text-botanical-950'
+                      }`}
+                    >
+                      Latihan 3D (5 Mode)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOfflineSubTab('clinical')}
+                      className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                        offlineSubTab === 'clinical'
+                          ? 'bg-botanical-950 text-white'
+                          : 'text-[#4E6268] hover:text-botanical-950'
+                      }`}
+                    >
+                      Kasus Klinis (8)
+                    </button>
+                  </div>
+
+                  {offlineSubTab === 'modes' ? (
+                    <div className="space-y-3">
+                      <div>
+                        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#86969B]">
+                          Cakupan materi (6 Kompleks + Rangka)
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {MODULE_OPTIONS.map((m) => (
+                            <button
+                              key={m.key}
+                              type="button"
+                              onClick={() => setSelectedModule(m.key)}
+                              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                                selectedModule === m.key
+                                  ? 'bg-botanical-950 text-white'
+                                  : 'border border-ivory-300 bg-white text-[#4E6268] hover:border-botanical-700 hover:text-botanical-950'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
                         </div>
-                        <ArrowRight className="h-4 w-4 shrink-0 text-[#0F635D]" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                      </div>
 
-              {/* TAB 2: 8 KASUS KLINIS */}
-              {hubTab === 'clinical' && (
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCaseIdx(0);
-                      setCasePickedGlobalIdx(null);
-                      setCaseScore(0);
-                      setCaseAnsweredCount(0);
-                      setActivity({ type: 'clinical' });
-                    }}
-                    className="flex w-full items-center justify-between rounded-2xl bg-botanical-950 px-4 py-3 text-left text-white transition hover:bg-botanical-800"
-                  >
-                    <div>
-                      <div className="text-sm font-bold">Mulai dari Kasus 1</div>
-                      <div className="text-[11px] text-white/70">
-                        8 skenario klinis + pin kandidat A–D di 3D & rujukan
+                      <div className="divide-y divide-ivory-200 overflow-hidden rounded-2xl border border-ivory-300 bg-white">
+                        {EPITOME_PRACTICE_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => startEpitomeMode(selectedModule, m.id)}
+                            className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-ivory-50"
+                          >
+                            <div className="min-w-0 pr-3">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-bold text-botanical-950">
+                                  {m.title}
+                                </span>
+                                {m.id === 'challenge' && (
+                                  <span className="rounded bg-ivory-200 px-1.5 py-0.5 text-[10px] font-bold text-gold-600">
+                                    15d
+                                  </span>
+                                )}
+                                {m.id === 'ospe' && (
+                                  <span className="rounded bg-[#EBF5F3] px-1.5 py-0.5 text-[10px] font-bold text-[#0F635D]">
+                                    3 Stasiun
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-[#4E6268]">{m.summary}</p>
+                            </div>
+                            <ArrowRight className="h-4 w-4 shrink-0 text-[#0F635D]" />
+                          </button>
+                        ))}
                       </div>
                     </div>
-                    <ArrowRight className="h-4 w-4 text-cyanGlow-400" />
-                  </button>
-
-                  <div className="divide-y divide-ivory-200 overflow-hidden rounded-2xl border border-ivory-300 bg-white">
-                    {EPITOME_CLINICAL_CASES.map((c, idx) => (
+                  ) : (
+                    <div className="space-y-3">
                       <button
-                        key={c.id}
                         type="button"
                         onClick={() => {
-                          setCaseIdx(idx);
+                          setCaseIdx(0);
                           setCasePickedGlobalIdx(null);
                           setCaseScore(0);
                           setCaseAnsweredCount(0);
                           setActivity({ type: 'clinical' });
                         }}
-                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left transition hover:bg-ivory-50"
+                        className="flex w-full items-center justify-between rounded-2xl bg-botanical-950 px-4 py-3 text-left text-white transition hover:bg-botanical-800"
                       >
-                        <div className="min-w-0 pr-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-botanical-950">
-                              Kasus {idx + 1} · {c.id}
-                            </span>
-                            <span className="rounded bg-ivory-200 px-1.5 py-0.5 text-[10px] font-medium text-[#4E6268]">
-                              {c.level}
-                            </span>
+                        <div>
+                          <div className="text-sm font-bold">Mulai dari Kasus 1</div>
+                          <div className="text-[11px] text-white/70">
+                            8 skenario klinis + pin kandidat A–D di 3D & rujukan
                           </div>
-                          <p className="mt-0.5 truncate text-[11px] text-[#4E6268]">{c.lead}</p>
                         </div>
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#86969B]" />
+                        <ArrowRight className="h-4 w-4 text-cyanGlow-400" />
                       </button>
-                    ))}
-                  </div>
+
+                      <div className="divide-y divide-ivory-200 overflow-hidden rounded-2xl border border-ivory-300 bg-white">
+                        {EPITOME_CLINICAL_CASES.map((c, idx) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setCaseIdx(idx);
+                              setCasePickedGlobalIdx(null);
+                              setCaseScore(0);
+                              setCaseAnsweredCount(0);
+                              setActivity({ type: 'clinical' });
+                            }}
+                            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left transition hover:bg-ivory-50"
+                          >
+                            <div className="min-w-0 pr-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-botanical-950">
+                                  Kasus {idx + 1} · {c.id}
+                                </span>
+                                <span className="rounded bg-ivory-200 px-1.5 py-0.5 text-[10px] font-medium text-[#4E6268]">
+                                  {c.level}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-[11px] text-[#4E6268]">{c.lead}</p>
+                            </div>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#86969B]" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* TAB 3: UJIAN RESMI KELAS (POSTGRESQL) */}
-              {hubTab === 'exam' && (
-                <div className="space-y-2.5">
-                  {isOfflineGuest ? (
-                    <div className="rounded-2xl border border-ivory-300 border-l-[3px] border-l-gold-500 bg-white p-3.5 text-xs text-botanical-950">
-                      <p className="font-bold">Mode Guest (Latihan Lokal)</p>
-                      <p className="mt-1 leading-relaxed text-[#4E6268]">
-                        Anda dapat mencoba seluruh <strong>Latihan 3D (5 Mode + OSPE)</strong> dan{' '}
-                        <strong>8 Kasus Klinis</strong> secara penuh walau offline atau server
-                        bermasalah. Hasil latihan Mode Guest disimpan lokal dan{' '}
-                        <strong>tidak dikirim ke dokter/dosen</strong>. Untuk mengirim nilai ujian
-                        resmi ke kelas, silakan masuk dengan akun Mahasiswa.
+              {/* TRACK 2: KUIS KELAS RESMI (WAJIB ONLINE & TERCATAT KE DOSEN) */}
+              {hubTrack === 'online_class' && (
+                <div className="space-y-3">
+                  {isOfflineGuest || !isOnline ? (
+                    <div className="rounded-2xl border border-ivory-300 border-l-[3px] border-l-gold-500 bg-white p-4 text-xs text-botanical-950">
+                      <p className="font-bold">
+                        {isOfflineGuest
+                          ? 'Kuis Kelas Hanya untuk Akun Online'
+                          : 'Koneksi Sedang Offline'}
+                      </p>
+                      <p className="mt-1.5 leading-relaxed text-[#4E6268]">
+                        {isOfflineGuest
+                          ? 'Anda sedang masuk sebagai Guest (Offline). Kuis Kelas hanya dapat dikerjakan saat online menggunakan akun Mahasiswa agar nilai tercatat ke Dokter/Dosen.'
+                          : 'Kuis Kelas membutuhkan koneksi online ke server agar soal kelas dan nilai resmi tersimpan ke Dokter/Dosen.'}
                       </p>
                       <button
                         type="button"
-                        onClick={() => setHubTab('practice')}
-                        className="mt-2.5 rounded-xl bg-botanical-950 px-3.5 py-2 text-[11px] font-semibold text-white"
+                        onClick={() => setHubTrack('offline_practice')}
+                        className="mt-3 rounded-xl bg-botanical-950 px-3.5 py-2 text-[11px] font-semibold text-white hover:bg-botanical-800"
                       >
-                        Buka Latihan 3D & OSPE →
+                        Buka Kuis Latihan (Offline) →
                       </button>
                     </div>
                   ) : (
                     <>
-                      <p className="text-xs text-[#4E6268]">
-                        Nilai ujian kelas otomatis tersimpan ke halaman Progres dan rekap Dokter/Dosen.
-                      </p>
+                      <div className="flex items-center justify-between rounded-xl border border-ivory-300 bg-white px-3 py-2 text-[11px]">
+                        <span className="text-[#4E6268]">
+                          {user?.role === 'STUDENT' && user?.classroom
+                            ? `Kelas aktif: ${user.classroom.code} · ${user.classroom.name}`
+                            : 'Kuis resmi online · Nilai masuk ke Progres & Dosen'}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-[#EBF5F3] px-2 py-0.5 text-[10px] font-bold text-[#0F635D]">
+                          Online
+                        </span>
+                      </div>
+
                       {loadingQuizzes ? (
                         <div className="flex items-center gap-2 py-6 text-xs text-[#4E6268]">
-                          <Loader2 className="h-4 w-4 animate-spin" /> Memuat daftar ujian...
+                          <Loader2 className="h-4 w-4 animate-spin" /> Memuat kuis kelas...
+                        </div>
+                      ) : quizzes.length === 0 ? (
+                        <div className="rounded-2xl border border-ivory-300 bg-white p-5 text-center text-xs text-[#4E6268]">
+                          Belum ada kuis online yang dipublikasikan untuk kelas Anda.
                         </div>
                       ) : (
                         <div className="divide-y divide-ivory-200 overflow-hidden rounded-2xl border border-ivory-300 bg-white">
@@ -970,10 +1038,15 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
                               className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-ivory-50"
                             >
                               <div className="min-w-0 pr-2">
-                                <div className="truncate text-xs font-bold text-botanical-950">
-                                  {q.title}
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded bg-ivory-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
+                                    {q.classroom ? q.classroom.code : 'Semua Kelas'}
+                                  </span>
+                                  <span className="truncate text-xs font-bold text-botanical-950">
+                                    {q.title}
+                                  </span>
                                 </div>
-                                <div className="mt-0.5 text-[11px] text-[#4E6268]">
+                                <div className="mt-1 text-[11px] text-[#4E6268]">
                                   {q.questionCount} soal · {q.durationMinutes} mnt
                                   {q.bestAttempt
                                     ? ` · Terbaik ${Math.round(q.bestAttempt.percentage)}%`

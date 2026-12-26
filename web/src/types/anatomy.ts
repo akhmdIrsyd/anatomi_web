@@ -103,6 +103,7 @@ export interface PracticumQuizListItem {
   durationMinutes: number;
   isPublished: boolean;
   region: { id: string; slug: string; nameId: string; nameLatin: string } | null;
+  classroom?: { id: string; name: string; code: string } | null;
   createdBy: string;
   questionCount: number;
   totalAttempts: number;

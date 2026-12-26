@@ -57,6 +57,9 @@ interface LecturerOverview {
     durationMinutes: number;
     isPublished: boolean;
     regionName: string;
+    classroomId: string | null;
+    classroomCode: string | null;
+    classroomName: string | null;
     questionCount: number;
     attemptCount: number;
   }[];
@@ -142,6 +145,8 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   const [quizTitle, setQuizTitle] = useState('');
   const [quizDesc, setQuizDesc] = useState('');
   const [quizRegionId, setQuizRegionId] = useState('');
+  const [quizClassroomId, setQuizClassroomId] = useState('');
+  const [quizClassFilterId, setQuizClassFilterId] = useState('ALL');
   const [quizDuration, setQuizDuration] = useState(10);
   const [qType, setQType] = useState<'IDENTIFY_3D' | 'MCQ'>('IDENTIFY_3D');
   const [qPrompt, setQPrompt] = useState('');
@@ -384,6 +389,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
           title: quizTitle,
           description: quizDesc,
           regionId: quizRegionId || null,
+          classroomId: quizClassroomId || null,
           durationMinutes: Number(quizDuration),
           isPublished: true,
           questions: [
@@ -401,10 +407,11 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
 
       setQuizTitle('');
       setQuizDesc('');
+      setQuizClassroomId('');
       setQPrompt('');
       setQExplanation('');
       await fetchAll();
-      showNotice('Paket kuis baru berhasil dipublikasikan.');
+      showNotice('Kuis online kelas berhasil dipublikasikan.');
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Gagal membuat kuis.', 'err');
     } finally {
@@ -428,6 +435,59 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     if (classFilterId === 'ALL') return overview.students;
     return overview.students.filter((s) => s.classroomId === classFilterId);
   }, [overview, classFilterId]);
+
+  const selectedFilterClass = useMemo(
+    () => overview?.classrooms.find((c) => c.id === classFilterId) || null,
+    [overview, classFilterId]
+  );
+
+  const filteredOverviewStats = useMemo(() => {
+    const count = filteredOverviewStudents.length;
+    const withScores = filteredOverviewStudents.filter((s) => s.averageScore !== null);
+    const avgScore =
+      withScores.length > 0
+        ? Math.round(
+            withScores.reduce((acc, s) => acc + (s.averageScore || 0), 0) / withScores.length
+          )
+        : 0;
+    const avgMastery =
+      count > 0
+        ? Math.round(
+            filteredOverviewStudents.reduce((acc, s) => acc + s.masteryPercent, 0) / count
+          )
+        : 0;
+    const totalAttempts = filteredOverviewStudents.reduce((acc, s) => acc + s.attemptCount, 0);
+    return { count, avgScore, avgMastery, totalAttempts };
+  }, [filteredOverviewStudents]);
+
+  const filteredQuizzes = useMemo(() => {
+    if (!overview) return [];
+    if (quizClassFilterId === 'ALL') return overview.quizzes;
+    if (quizClassFilterId === 'GLOBAL') return overview.quizzes.filter((q) => !q.classroomId);
+    return overview.quizzes.filter((q) => q.classroomId === quizClassFilterId);
+  }, [overview, quizClassFilterId]);
+
+  const handleDownloadProgress = async () => {
+    const qs = classFilterId !== 'ALL' ? `?classroomId=${encodeURIComponent(classFilterId)}` : '';
+    const slug = selectedFilterClass?.code || 'semua-kelas';
+    try {
+      await downloadCsv(`/lecturer/export/progress${qs}`, `progres-nilai-${slug}.csv`);
+      showNotice(`File progres-nilai-${slug}.csv berhasil diunduh.`);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Gagal mengunduh file.', 'err');
+    }
+  };
+
+  const handleDownloadGrades = async () => {
+    const qs = classFilterId !== 'ALL' ? `?classroomId=${encodeURIComponent(classFilterId)}` : '';
+    const slug = selectedFilterClass?.code || 'semua-kelas';
+    try {
+      await downloadCsv(`/lecturer/export/grades${qs}`, `rekap-kuis-${slug}.csv`);
+      showNotice(`File rekap-kuis-${slug}.csv berhasil diunduh.`);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Gagal mengunduh file.', 'err');
+    }
+  };
 
   const filteredManagedUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -469,11 +529,13 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
 
         <button
           type="button"
-          onClick={() => downloadCsv('/lecturer/export/grades', 'rekap-nilai-anatomica.csv')}
+          onClick={handleDownloadProgress}
           className="inline-flex w-fit items-center gap-2 rounded-xl border border-botanical-800 bg-botanical-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-botanical-800"
         >
           <Download className="h-4 w-4" />
-          <span>Ekspor Rekap Nilai (CSV)</span>
+          <span>
+            Unduh Progres & Nilai {selectedFilterClass ? `(${selectedFilterClass.code})` : '(CSV)'}
+          </span>
         </button>
       </div>
 
@@ -497,7 +559,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
             { id: 'users', label: isAdmin ? 'Kelola Semua User' : 'Akun Mahasiswa & Reset PW' },
             { id: 'overview', label: 'Progres & Nilai' },
             { id: 'materials', label: 'Materi Tulang' },
-            { id: 'quizzes', label: 'Kuis 3D' },
+            { id: 'quizzes', label: 'Kuis Kelas (Online)' },
           ] as const
         ).map((t) => (
           <button
@@ -1055,122 +1117,157 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
           <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
             <div className="rounded-2xl border border-ivory-300 bg-white p-4">
               <div className="flex items-center justify-between text-botanical-700">
-                <span className="text-xs text-slate-500">Total Peserta</span>
+                <span className="text-xs text-slate-500">
+                  {selectedFilterClass ? `Peserta ${selectedFilterClass.code}` : 'Total Peserta'}
+                </span>
                 <Users className="h-4 w-4" />
               </div>
               <p className="mt-2 font-serif text-3xl font-semibold text-botanical-900">
-                {overview.stats.totalStudents}
+                {filteredOverviewStats.count}
               </p>
             </div>
             <div className="rounded-2xl border border-ivory-300 bg-white p-4">
               <div className="flex items-center justify-between text-botanical-700">
-                <span className="text-xs text-slate-500">Kelas Aktif</span>
+                <span className="text-xs text-slate-500">Rata-rata Progres</span>
                 <BookOpen className="h-4 w-4" />
               </div>
               <p className="mt-2 font-serif text-3xl font-semibold text-botanical-900">
-                {overview.stats.totalActiveClasses}
+                {filteredOverviewStats.avgMastery}%
               </p>
             </div>
             <div className="rounded-2xl border border-ivory-300 bg-white p-4">
               <div className="flex items-center justify-between text-botanical-700">
-                <span className="text-xs text-slate-500">Rata-rata Skor</span>
+                <span className="text-xs text-slate-500">Rata-rata Nilai Kuis</span>
                 <Award className="h-4 w-4" />
               </div>
               <p className="mt-2 font-serif text-3xl font-semibold text-botanical-900">
-                {overview.stats.averageClassScore}%
+                {filteredOverviewStats.avgScore}%
               </p>
             </div>
             <div className="rounded-2xl border border-ivory-300 bg-white p-4">
               <div className="flex items-center justify-between text-gold-600">
-                <span className="text-xs text-slate-500">Paket Kuis 3D</span>
+                <span className="text-xs text-slate-500">Pengerjaan Kuis</span>
                 <BookOpen className="h-4 w-4" />
               </div>
               <p className="mt-2 font-serif text-3xl font-semibold text-botanical-900">
-                {overview.stats.totalQuizzes}
+                {filteredOverviewStats.totalAttempts}
               </p>
             </div>
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-ivory-300 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ivory-200 px-5 py-4">
-              <h2 className="font-serif text-xl font-semibold text-botanical-900">
-                Progres & Nilai Peserta
-              </h2>
-              <select
-                value={classFilterId}
-                onChange={(e) => setClassFilterId(e.target.value)}
-                className="rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-1.5 text-xs font-semibold text-botanical-900 outline-none"
-              >
-                <option value="ALL">Semua Kelas Mahasiswa</option>
-                {overview.classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} · {c.name}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <h2 className="font-serif text-xl font-semibold text-botanical-900">
+                  Progres & Nilai Peserta
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Pilih kelas untuk memfilter atau mengunduh rekap khusus kelas tersebut.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={classFilterId}
+                  onChange={(e) => setClassFilterId(e.target.value)}
+                  className="rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-2 text-xs font-semibold text-botanical-900 outline-none focus:border-botanical-700"
+                >
+                  <option value="ALL">Semua Kelas Mahasiswa</option>
+                  {overview.classrooms.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} · {c.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleDownloadProgress}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-botanical-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-botanical-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>
+                    Unduh Progres {selectedFilterClass ? selectedFilterClass.code : 'Semua'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadGrades}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-xs font-semibold text-botanical-900 transition hover:bg-ivory-100"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Detail Kuis</span>
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-ivory-100 text-xs uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-5 py-3">Peserta</th>
-                    <th className="px-5 py-3">Kelas / Jalur</th>
+                    <th className="px-5 py-3">Kelas</th>
                     <th className="px-5 py-3">Progres Jelajah</th>
-                    <th className="px-5 py-3">Kuis</th>
+                    <th className="px-5 py-3">Kuis Kelas</th>
                     <th className="px-5 py-3">Rata-rata</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ivory-200">
-                  {filteredOverviewStudents.map((s) => (
-                    <tr key={s.id} className="hover:bg-ivory-50/70">
-                      <td className="px-5 py-3.5">
-                        <p className="font-semibold text-botanical-900">{s.fullName}</p>
-                        <p className="text-xs text-slate-500">
-                          {s.identifierNumber} · {s.email}
-                        </p>
-                      </td>
-                      <td className="px-5 py-3.5 text-xs">
-                        {s.classroomCode ? (
-                          <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono font-semibold text-botanical-900">
-                            {s.classroomCode}
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-                            Umum
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-2">
-                          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-ivory-200">
-                            <div
-                              className="h-full rounded-full bg-botanical-700"
-                              style={{ width: `${s.masteryPercent}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-medium tabular-nums text-slate-700">
-                            {s.masteryPercent}%
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-slate-600">{s.attemptCount} kali</td>
-                      <td className="px-5 py-3.5">
-                        {s.averageScore !== null ? (
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                              s.averageScore >= 75
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-amber-50 text-amber-800'
-                            }`}
-                          >
-                            {s.averageScore}%
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400">Belum ada</span>
-                        )}
+                  {filteredOverviewStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                        Belum ada peserta mahasiswa di kelas ini.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredOverviewStudents.map((s) => (
+                      <tr key={s.id} className="hover:bg-ivory-50/70">
+                        <td className="px-5 py-3.5">
+                          <p className="font-semibold text-botanical-900">{s.fullName}</p>
+                          <p className="text-xs text-slate-500">
+                            {s.identifierNumber} · {s.email}
+                          </p>
+                        </td>
+                        <td className="px-5 py-3.5 text-xs">
+                          {s.classroomCode ? (
+                            <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono font-semibold text-botanical-900">
+                              {s.classroomCode}
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-ivory-200 px-2 py-0.5 font-medium text-slate-600">
+                              Tanpa Kelas
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-ivory-200">
+                              <div
+                                className="h-full rounded-full bg-botanical-700"
+                                style={{ width: `${s.masteryPercent}%` }}
+                              />
+                            </div>
+                            <span className="text-xs font-medium tabular-nums text-slate-700">
+                              {s.masteryPercent}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-slate-600">{s.attemptCount} kali</td>
+                        <td className="px-5 py-3.5">
+                          {s.averageScore !== null ? (
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                s.averageScore >= 75
+                                  ? 'bg-[#EBF5F3] text-[#0F635D]'
+                                  : 'bg-ivory-200 text-gold-600'
+                              }`}
+                            >
+                              {s.averageScore}%
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Belum ada</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1296,26 +1393,44 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
         </div>
       )}
 
-      {/* ================= TAB 5: KUIS 3D ================= */}
+      {/* ================= TAB 5: KUIS KELAS (ONLINE) ================= */}
       {subTab === 'quizzes' && overview && (
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
           <div className="space-y-3 lg:col-span-6">
-            <h2 className="font-serif text-xl font-semibold text-botanical-900">
-              Daftar Kuis 3D ({overview.quizzes.length})
-            </h2>
-            {overview.quizzes.map((q) => (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-serif text-xl font-semibold text-botanical-900">
+                Kuis Online Kelas ({filteredQuizzes.length})
+              </h2>
+              <select
+                value={quizClassFilterId}
+                onChange={(e) => setQuizClassFilterId(e.target.value)}
+                className="rounded-xl border border-ivory-300 bg-white px-3 py-1.5 text-xs font-semibold text-botanical-900 outline-none"
+              >
+                <option value="ALL">Semua Kuis</option>
+                <option value="GLOBAL">Khusus Semua Kelas</option>
+                {overview.classrooms.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Kelas {c.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {filteredQuizzes.map((q) => (
               <div key={q.id} className="rounded-2xl border border-ivory-300 bg-white p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           q.isPublished
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-100 text-slate-600'
+                            ? 'bg-[#EBF5F3] text-[#0F635D]'
+                            : 'bg-ivory-200 text-slate-600'
                         }`}
                       >
-                        {q.isPublished ? 'Dipublikasikan' : 'Draft'}
+                        {q.isPublished ? 'Dipublikasikan · Online' : 'Draft'}
+                      </span>
+                      <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
+                        {q.classroomCode ? `Kelas ${q.classroomCode}` : 'Semua Kelas'}
                       </span>
                       <span className="text-xs text-slate-500">{q.regionName}</span>
                     </div>
@@ -1356,8 +1471,24 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
             <div className="flex items-center gap-2">
               <Plus className="h-4 w-4 text-botanical-800" />
               <h2 className="font-serif text-xl font-semibold text-botanical-900">
-                Buat Paket Kuis 3D Baru
+                Buat Kuis Online Kelas Baru
               </h2>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Target Kelas</label>
+              <select
+                value={quizClassroomId}
+                onChange={(e) => setQuizClassroomId(e.target.value)}
+                className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
+              >
+                <option value="">Semua Kelas Aktif</option>
+                {overview.classrooms.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} · {c.name} {!c.isActive ? '(Nonaktif)' : ''}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

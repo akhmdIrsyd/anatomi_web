@@ -12,11 +12,28 @@ router.get('/quizzes', async (req, res) => {
     const userId = req.user!.userId;
     const isStaff = req.user!.role === 'LECTURER' || req.user!.role === 'ADMIN';
 
+    let studentClassroomId: string | null = null;
+    if (!isStaff) {
+      const me = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { classroomId: true },
+      });
+      studentClassroomId = me?.classroomId || null;
+    }
+
     const quizzes = await prisma.practicumQuiz.findMany({
-      where: isStaff ? {} : { isPublished: true },
+      where: isStaff
+        ? {}
+        : {
+            isPublished: true,
+            OR: studentClassroomId
+              ? [{ classroomId: null }, { classroomId: studentClassroomId }]
+              : [{ classroomId: null }],
+          },
       orderBy: { createdAt: 'asc' },
       include: {
         region: { select: { id: true, slug: true, nameId: true, nameLatin: true } },
+        classroom: { select: { id: true, name: true, code: true } },
         createdBy: { select: { fullName: true } },
         _count: { select: { questions: true, attempts: true } },
         attempts: {
@@ -35,6 +52,7 @@ router.get('/quizzes', async (req, res) => {
         durationMinutes: q.durationMinutes,
         isPublished: q.isPublished,
         region: q.region,
+        classroom: q.classroom,
         createdBy: q.createdBy.fullName,
         questionCount: q._count.questions,
         totalAttempts: q._count.attempts,
