@@ -554,6 +554,77 @@ router.post('/quizzes', async (req, res) => {
   }
 });
 
+router.get('/quizzes/:id', async (req, res) => {
+  try {
+    const quiz = await prisma.practicumQuiz.findUnique({
+      where: { id: req.params.id },
+      include: {
+        questions: {
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
+    });
+    if (!quiz) {
+      res.status(404).json({ error: 'Kuis tidak ditemukan.' });
+      return;
+    }
+    res.json({ quiz });
+  } catch (err) {
+    console.error('Get lecturer quiz detail error:', err);
+    res.status(500).json({ error: 'Gagal memuat detail kuis.' });
+  }
+});
+
+router.put('/quizzes/:id', async (req, res) => {
+  const parsed = createQuizSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data kuis tidak valid.' });
+    return;
+  }
+
+  try {
+    const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Kuis tidak ditemukan.' });
+      return;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.quizQuestion.deleteMany({ where: { quizId: existing.id } });
+      return tx.practicumQuiz.update({
+        where: { id: existing.id },
+        data: {
+          title: parsed.data.title.trim(),
+          description: parsed.data.description.trim(),
+          regionId: parsed.data.regionId || null,
+          classroomId: parsed.data.classroomId || null,
+          durationMinutes: parsed.data.durationMinutes,
+          isPublished: parsed.data.isPublished,
+          questions: {
+            create: parsed.data.questions.map((q, index) => ({
+              questionType: q.questionType as QuestionType,
+              promptText: q.promptText.trim(),
+              targetStructureId: q.targetStructureId || null,
+              options: q.questionType === 'MCQ' ? q.options || [] : undefined,
+              correctAnswer: q.correctAnswer.trim(),
+              explanation: q.explanation.trim(),
+              sortOrder: index + 1,
+            })),
+          },
+        },
+        include: {
+          _count: { select: { questions: true } },
+        },
+      });
+    });
+
+    res.json({ quiz: updated });
+  } catch (err) {
+    console.error('Update quiz error:', err);
+    res.status(500).json({ error: 'Gagal memperbarui paket kuis.' });
+  }
+});
+
 router.patch('/quizzes/:id/publish', async (req, res) => {
   try {
     const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });

@@ -79,6 +79,26 @@ interface ManagedUser {
   createdAt: string;
 }
 
+interface QuizQuestionDraft {
+  uid: string;
+  questionType: 'IDENTIFY_3D' | 'MCQ';
+  promptText: string;
+  targetStructureId: string;
+  options: string[];
+  correctOptionIdx: number;
+  explanation: string;
+}
+
+const createBlankQuestion = (defaultStructureId: string): QuizQuestionDraft => ({
+  uid: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  questionType: 'IDENTIFY_3D',
+  promptText: '',
+  targetStructureId: defaultStructureId,
+  options: ['', '', '', ''],
+  correctOptionIdx: 0,
+  explanation: '',
+});
+
 interface LecturerViewProps {
   regions: Region[];
   onRefreshAtlas: () => Promise<void>;
@@ -141,19 +161,18 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   const [editModelUrl, setEditModelUrl] = useState('');
   const [savingStruct, setSavingStruct] = useState(false);
 
-  // Create Quiz state
+  // Create / Edit Multi-Question Quiz state
+  const [editingQuizId, setEditingQuizId] = useState<string | null>(null);
+  const [loadingEditQuiz, setLoadingEditQuiz] = useState(false);
   const [quizTitle, setQuizTitle] = useState('');
   const [quizDesc, setQuizDesc] = useState('');
   const [quizRegionId, setQuizRegionId] = useState('');
   const [quizClassroomId, setQuizClassroomId] = useState('');
   const [quizClassFilterId, setQuizClassFilterId] = useState('ALL');
-  const [quizDuration, setQuizDuration] = useState(10);
-  const [qType, setQType] = useState<'IDENTIFY_3D' | 'MCQ'>('IDENTIFY_3D');
-  const [qPrompt, setQPrompt] = useState('');
-  const [qTargetStructId, setQTargetStructId] = useState(allStructures[0]?.id || '');
-  const [qOptionsRaw, setQOptionsRaw] = useState('Pilihan A, Pilihan B, Pilihan C, Pilihan D');
-  const [qCorrectMcq, setQCorrectMcq] = useState('Pilihan A');
-  const [qExplanation, setQExplanation] = useState('');
+  const [quizDuration, setQuizDuration] = useState(15);
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestionDraft[]>(() => [
+    createBlankQuestion(allStructures[0]?.id || ''),
+  ]);
   const [creatingQuiz, setCreatingQuiz] = useState(false);
 
   const showNotice = (text: string, type: 'ok' | 'err' = 'ok') => {
@@ -370,50 +389,156 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     }
   };
 
-  const handleCreateQuiz = async (e: React.FormEvent) => {
+  const resetQuizForm = () => {
+    setEditingQuizId(null);
+    setQuizTitle('');
+    setQuizDesc('');
+    setQuizRegionId('');
+    setQuizClassroomId('');
+    setQuizDuration(15);
+    setQuizQuestions([createBlankQuestion(allStructures[0]?.id || '')]);
+  };
+
+  const addQuestionDraft = () => {
+    setQuizQuestions((prev) => [...prev, createBlankQuestion(allStructures[0]?.id || '')]);
+  };
+
+  const updateQuestionDraft = (uid: string, patch: Partial<QuizQuestionDraft>) => {
+    setQuizQuestions((prev) => prev.map((q) => (q.uid === uid ? { ...q, ...patch } : q)));
+  };
+
+  const removeQuestionDraft = (uid: string) => {
+    setQuizQuestions((prev) => (prev.length <= 1 ? prev : prev.filter((q) => q.uid !== uid)));
+  };
+
+  const handleEditQuiz = async (quizId: string) => {
+    setLoadingEditQuiz(true);
+    try {
+      const res = await apiRequest<{
+        quiz: {
+          id: string;
+          title: string;
+          description: string;
+          regionId: string | null;
+          classroomId: string | null;
+          durationMinutes: number;
+          questions: Array<{
+            id: string;
+            questionType: 'IDENTIFY_3D' | 'MCQ';
+            promptText: string;
+            targetStructureId: string | null;
+            options: string[] | null;
+            correctAnswer: string;
+            explanation: string;
+          }>;
+        };
+      }>(`/lecturer/quizzes/${quizId}`);
+      const qz = res.quiz;
+      setEditingQuizId(qz.id);
+      setQuizTitle(qz.title);
+      setQuizDesc(qz.description);
+      setQuizRegionId(qz.regionId || '');
+      setQuizClassroomId(qz.classroomId || '');
+      setQuizDuration(qz.durationMinutes);
+      setQuizQuestions(
+        qz.questions.length > 0
+          ? qz.questions.map((item) => {
+              const opts =
+                Array.isArray(item.options) && item.options.length >= 2
+                  ? [...item.options]
+                  : ['', '', '', ''];
+              while (opts.length < 4) opts.push('');
+              const matchIdx = opts.findIndex(
+                (o) => o.trim().toLowerCase() === item.correctAnswer.trim().toLowerCase()
+              );
+              return {
+                uid: item.id,
+                questionType: item.questionType,
+                promptText: item.promptText,
+                targetStructureId: item.targetStructureId || allStructures[0]?.id || '',
+                options: opts,
+                correctOptionIdx: matchIdx >= 0 ? matchIdx : 0,
+                explanation: item.explanation,
+              };
+            })
+          : [createBlankQuestion(allStructures[0]?.id || '')]
+      );
+      showNotice(`Mode edit aktif untuk "${qz.title}".`);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Gagal memuat detail kuis.', 'err');
+    } finally {
+      setLoadingEditQuiz(false);
+    }
+  };
+
+  const handleSaveQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (quizQuestions.length === 0) {
+      showNotice('Minimal tambahkan 1 soal.', 'err');
+      return;
+    }
+
+    const formattedQuestions = [];
+    for (let i = 0; i < quizQuestions.length; i++) {
+      const q = quizQuestions[i];
+      const targetStruct = allStructures.find((s) => s.id === q.targetStructureId);
+
+      if (q.questionType === 'MCQ') {
+        const cleanOpts = q.options.map((o) => o.trim()).filter(Boolean);
+        if (cleanOpts.length < 2) {
+          showNotice(`Soal #${i + 1}: isi minimal 2 opsi pilihan ganda.`, 'err');
+          return;
+        }
+        const chosenAnswer = (q.options[q.correctOptionIdx] || '').trim() || cleanOpts[0];
+        formattedQuestions.push({
+          questionType: 'MCQ' as const,
+          promptText: q.promptText.trim(),
+          targetStructureId: targetStruct?.id || null,
+          options: cleanOpts,
+          correctAnswer: chosenAnswer,
+          explanation: q.explanation.trim(),
+        });
+      } else {
+        formattedQuestions.push({
+          questionType: 'IDENTIFY_3D' as const,
+          promptText: q.promptText.trim(),
+          targetStructureId: targetStruct?.id || null,
+          correctAnswer: targetStruct?.meshKey || 'sternum',
+          explanation: q.explanation.trim(),
+        });
+      }
+    }
+
     setCreatingQuiz(true);
     try {
-      const targetStruct = allStructures.find((s) => s.id === qTargetStructId);
-      const options =
-        qType === 'MCQ'
-          ? qOptionsRaw
-              .split(',')
-              .map((o) => o.trim())
-              .filter(Boolean)
-          : undefined;
+      const payload = {
+        title: quizTitle,
+        description: quizDesc,
+        regionId: quizRegionId || null,
+        classroomId: quizClassroomId || null,
+        durationMinutes: Number(quizDuration),
+        isPublished: true,
+        questions: formattedQuestions,
+      };
 
-      await apiRequest('/lecturer/quizzes', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: quizTitle,
-          description: quizDesc,
-          regionId: quizRegionId || null,
-          classroomId: quizClassroomId || null,
-          durationMinutes: Number(quizDuration),
-          isPublished: true,
-          questions: [
-            {
-              questionType: qType,
-              promptText: qPrompt,
-              targetStructureId: targetStruct?.id || null,
-              options,
-              correctAnswer: qType === 'IDENTIFY_3D' ? targetStruct?.meshKey || 'sternum' : qCorrectMcq,
-              explanation: qExplanation,
-            },
-          ],
-        }),
-      });
+      if (editingQuizId) {
+        await apiRequest(`/lecturer/quizzes/${editingQuizId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        showNotice(`Kuis "${quizTitle}" (${formattedQuestions.length} soal) berhasil diperbarui.`);
+      } else {
+        await apiRequest('/lecturer/quizzes', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        showNotice(`Kuis "${quizTitle}" (${formattedQuestions.length} soal) berhasil dipublikasikan.`);
+      }
 
-      setQuizTitle('');
-      setQuizDesc('');
-      setQuizClassroomId('');
-      setQPrompt('');
-      setQExplanation('');
+      resetQuizForm();
       await fetchAll();
-      showNotice('Kuis online kelas berhasil dipublikasikan.');
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Gagal membuat kuis.', 'err');
+      showNotice(err instanceof Error ? err.message : 'Gagal menyimpan kuis.', 'err');
     } finally {
       setCreatingQuiz(false);
     }
@@ -1446,7 +1571,17 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
+                      disabled={loadingEditQuiz}
+                      onClick={() => handleEditQuiz(q.id)}
+                      title="Edit judul & tambah/ubah soal"
+                      className="rounded-lg border border-ivory-300 p-2 text-slate-600 hover:bg-ivory-100 hover:text-botanical-900"
+                    >
+                      <Edit3 className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleTogglePublish(q.id)}
+                      title={q.isPublished ? 'Jadikan draft' : 'Publikasikan'}
                       className="rounded-lg border border-ivory-300 p-2 text-slate-600 hover:bg-ivory-100"
                     >
                       {q.isPublished ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1454,6 +1589,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                     <button
                       type="button"
                       onClick={() => handleDeleteQuiz(q.id)}
+                      title="Hapus kuis"
                       className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -1465,14 +1601,29 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
           </div>
 
           <form
-            onSubmit={handleCreateQuiz}
+            onSubmit={handleSaveQuiz}
             className="space-y-4 rounded-2xl border border-ivory-300 bg-white p-5 lg:col-span-6"
           >
-            <div className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-botanical-800" />
-              <h2 className="font-serif text-xl font-semibold text-botanical-900">
-                Buat Kuis Online Kelas Baru
-              </h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {editingQuizId ? (
+                  <Edit3 className="h-4 w-4 text-botanical-800" />
+                ) : (
+                  <Plus className="h-4 w-4 text-botanical-800" />
+                )}
+                <h2 className="font-serif text-xl font-semibold text-botanical-900">
+                  {editingQuizId ? 'Edit Kuis Online Kelas' : 'Buat Kuis Online Kelas Baru'}
+                </h2>
+              </div>
+              {editingQuizId && (
+                <button
+                  type="button"
+                  onClick={resetQuizForm}
+                  className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-ivory-100"
+                >
+                  <X className="h-3.5 w-3.5" /> Batal Edit
+                </button>
+              )}
             </div>
 
             <div>
@@ -1498,25 +1649,30 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 required
                 value={quizTitle}
                 onChange={(e) => setQuizTitle(e.target.value)}
-                placeholder="Misal: Kuis Mengenal Tulang Kaki"
+                placeholder="Misal: Kuis Osteologi Ekstremitas Bawah"
                 className="w-full rounded-xl border border-ivory-300 px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Deskripsi Singkat</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Deskripsi Singkat
+              </label>
               <textarea
                 rows={2}
                 required
                 value={quizDesc}
                 onChange={(e) => setQuizDesc(e.target.value)}
+                placeholder="Cakupan materi atau petunjuk singkat pengerjaan..."
                 className="w-full rounded-xl border border-ivory-300 p-3 text-sm outline-none focus:border-botanical-700"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Bagian Tubuh</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Bagian Tubuh
+                </label>
                 <select
                   value={quizRegionId}
                   onChange={(e) => setQuizRegionId(e.target.value)}
@@ -1531,7 +1687,9 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Durasi (menit)</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Durasi (menit)
+                </label>
                 <input
                   type="number"
                   min={3}
@@ -1543,81 +1701,170 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
               </div>
             </div>
 
-            <div className="border-t border-ivory-200 pt-3">
-              <div className="grid grid-cols-2 gap-2">
+            {/* DYNAMIC MULTI-QUESTION BUILDER */}
+            <div className="space-y-3 border-t border-ivory-200 pt-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-botanical-900">
+                  Daftar Soal ({quizQuestions.length} soal)
+                </p>
                 <button
                   type="button"
-                  onClick={() => setQType('IDENTIFY_3D')}
-                  className={`rounded-lg border py-2 text-xs font-semibold ${
-                    qType === 'IDENTIFY_3D'
-                      ? 'border-botanical-800 bg-botanical-900 text-white'
-                      : 'border-ivory-300 text-slate-600'
-                  }`}
+                  onClick={addQuestionDraft}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#EBF5F3] px-2.5 py-1 text-xs font-semibold text-[#0F635D] transition hover:bg-[#d8ede9]"
                 >
-                  Ketuk Tulang 3D
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQType('MCQ')}
-                  className={`rounded-lg border py-2 text-xs font-semibold ${
-                    qType === 'MCQ'
-                      ? 'border-botanical-800 bg-botanical-900 text-white'
-                      : 'border-ivory-300 text-slate-600'
-                  }`}
-                >
-                  Pilihan Ganda
+                  <Plus className="h-3.5 w-3.5" /> Tambah Soal
                 </button>
               </div>
 
-              <div className="mt-3 space-y-3">
-                <input
-                  type="text"
-                  required
-                  value={qPrompt}
-                  onChange={(e) => setQPrompt(e.target.value)}
-                  placeholder="Tuliskan pertanyaan kuis..."
-                  className="w-full rounded-xl border border-ivory-300 px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
-                />
-                <select
-                  value={qTargetStructId}
-                  onChange={(e) => setQTargetStructId(e.target.value)}
-                  className="w-full rounded-xl border border-ivory-300 bg-white px-3 py-2 text-sm outline-none focus:border-botanical-700"
+              {quizQuestions.map((q, qIdx) => (
+                <div
+                  key={q.uid}
+                  className="space-y-3 rounded-2xl border border-ivory-300 bg-ivory-50/70 p-3.5"
                 >
-                  {allStructures.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.nameId} ({s.nameLatin})
-                    </option>
-                  ))}
-                </select>
-                {qType === 'MCQ' && (
-                  <>
-                    <input
-                      type="text"
-                      required
-                      value={qOptionsRaw}
-                      onChange={(e) => setQOptionsRaw(e.target.value)}
-                      placeholder="Opsi jawaban (pisahkan koma)"
-                      className="w-full rounded-xl border border-ivory-300 px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={qCorrectMcq}
-                      onChange={(e) => setQCorrectMcq(e.target.value)}
-                      placeholder="Kunci jawaban persis"
-                      className="w-full rounded-xl border border-ivory-300 px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
-                    />
-                  </>
-                )}
-                <textarea
-                  rows={2}
-                  required
-                  value={qExplanation}
-                  onChange={(e) => setQExplanation(e.target.value)}
-                  placeholder="Penjelasan jawaban..."
-                  className="w-full rounded-xl border border-ivory-300 p-3 text-sm outline-none focus:border-botanical-700"
-                />
-              </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-botanical-900">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-botanical-950 text-[10px] text-white">
+                        {qIdx + 1}
+                      </span>
+                      Soal #{qIdx + 1}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex rounded-lg border border-ivory-300 bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => updateQuestionDraft(q.uid, { questionType: 'IDENTIFY_3D' })}
+                          className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                            q.questionType === 'IDENTIFY_3D'
+                              ? 'bg-botanical-950 text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          Ketuk 3D
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateQuestionDraft(q.uid, { questionType: 'MCQ' })}
+                          className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                            q.questionType === 'MCQ'
+                              ? 'bg-botanical-950 text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          Pilihan Ganda
+                        </button>
+                      </div>
+                      {quizQuestions.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeQuestionDraft(q.uid)}
+                          title="Hapus soal ini"
+                          className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    value={q.promptText}
+                    onChange={(e) => updateQuestionDraft(q.uid, { promptText: e.target.value })}
+                    placeholder={
+                      q.questionType === 'IDENTIFY_3D'
+                        ? 'Contoh: Ketuk tulang paha (Femur) pada model 3D'
+                        : 'Tuliskan pertanyaan pilihan ganda...'
+                    }
+                    className="w-full rounded-xl border border-ivory-300 bg-white px-3 py-2 text-xs text-botanical-950 outline-none focus:border-botanical-700 sm:text-sm"
+                  />
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                      {q.questionType === 'IDENTIFY_3D'
+                        ? 'Kunci Jawaban Tulang 3D'
+                        : 'Sorotan Tulang 3D saat Soal Tampil'}
+                    </label>
+                    <select
+                      value={q.targetStructureId}
+                      onChange={(e) =>
+                        updateQuestionDraft(q.uid, { targetStructureId: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-ivory-300 bg-white px-3 py-2 text-xs outline-none focus:border-botanical-700 sm:text-sm"
+                    >
+                      {allStructures.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.nameId} ({s.nameLatin})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {q.questionType === 'MCQ' && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-slate-600">
+                        Opsi Jawaban (pilih bulatan kiri untuk menandai kunci jawaban benar):
+                      </p>
+                      {q.options.map((optVal, optIdx) => {
+                        const letter = String.fromCharCode(65 + optIdx);
+                        const isCorrect = q.correctOptionIdx === optIdx;
+                        return (
+                          <div key={optIdx} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateQuestionDraft(q.uid, { correctOptionIdx: optIdx })
+                              }
+                              title="Tandai sebagai kunci jawaban benar"
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition ${
+                                isCorrect
+                                  ? 'border-[#0F635D] bg-[#0F635D] text-white'
+                                  : 'border-ivory-300 bg-white text-slate-500 hover:border-botanical-700'
+                              }`}
+                            >
+                              {letter}
+                            </button>
+                            <input
+                              type="text"
+                              required={optIdx < 2}
+                              value={optVal}
+                              onChange={(e) => {
+                                const nextOpts = [...q.options];
+                                nextOpts[optIdx] = e.target.value;
+                                updateQuestionDraft(q.uid, { options: nextOpts });
+                              }}
+                              placeholder={`Pilihan ${letter}${optIdx >= 2 ? ' (opsional)' : ''}`}
+                              className={`flex-1 rounded-xl border bg-white px-3 py-1.5 text-xs outline-none focus:border-botanical-700 ${
+                                isCorrect ? 'border-[#0F635D]/50 bg-[#EBF5F3]/30' : 'border-ivory-300'
+                              }`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <textarea
+                    rows={2}
+                    required
+                    minLength={3}
+                    value={q.explanation}
+                    onChange={(e) => updateQuestionDraft(q.uid, { explanation: e.target.value })}
+                    placeholder="Penjelasan singkat jawaban (tampil setelah mahasiswa selesai mengerjakan)..."
+                    className="w-full rounded-xl border border-ivory-300 bg-white p-2.5 text-xs outline-none focus:border-botanical-700"
+                  />
+                </div>
+              ))}
+
+              <button
+                type="button"
+                onClick={addQuestionDraft}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-botanical-700/40 bg-ivory-50 py-2.5 text-xs font-semibold text-botanical-900 transition hover:border-botanical-800 hover:bg-[#EBF5F3]/60"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tambah Soal Berikutnya (Soal #{quizQuestions.length + 1})</span>
+              </button>
             </div>
 
             <button
@@ -1625,8 +1872,14 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
               disabled={creatingQuiz}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-botanical-900 py-2.5 text-sm font-semibold text-white transition hover:bg-botanical-800 disabled:opacity-60"
             >
-              <Plus className="h-4 w-4" />
-              <span>{creatingQuiz ? 'Menyimpan...' : 'Publikasikan Kuis'}</span>
+              {editingQuizId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <span>
+                {creatingQuiz
+                  ? 'Menyimpan...'
+                  : editingQuizId
+                    ? `Simpan Perubahan (${quizQuestions.length} Soal)`
+                    : `Publikasikan Kuis (${quizQuestions.length} Soal)`}
+              </span>
             </button>
           </form>
         </div>
