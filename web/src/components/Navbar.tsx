@@ -17,7 +17,6 @@ import {
 import { ClassroomInfo, User } from '../types/anatomy';
 import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { getCustomServerUrl, setCustomServerUrl } from '../lib/offlineStore';
 
 export type ActiveTab = 'atlas' | 'studio' | 'practicum' | 'progress' | 'lecturer';
 
@@ -43,11 +42,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     isOfflineGuest,
     pendingSyncCount,
     syncing,
-    syncNow,
   } = useAuth();
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [netMenuOpen, setNetMenuOpen] = useState(false);
-  const [serverInput, setServerInput] = useState(() => getCustomServerUrl());
   const [classMenuOpen, setClassMenuOpen] = useState(false);
   const [activeClasses, setActiveClasses] = useState<ClassroomInfo[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
@@ -350,114 +346,35 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         )}
 
-        {/* Compact Online / Offline + Sync Status Pill */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setNetMenuOpen((p) => !p)}
-            title={
-              isOfflineGuest
-                ? 'Mode Offline — klik untuk sinkron / atur server'
-                : isOnline
-                  ? 'Terhubung Online ke Server & PostgreSQL'
-                  : 'Mode Offline — perubahan disimpan lokal'
-            }
-            className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition sm:h-8 ${
-              isOnline && !isOfflineGuest
-                ? 'border-white/12 bg-white/5 text-cyanGlow-300 hover:bg-white/10'
-                : 'border-white/15 bg-white/5 text-gold-400 hover:bg-white/10'
-            }`}
-          >
-            {syncing ? (
-              <RefreshCw className="h-3 w-3 animate-spin" />
-            ) : (
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isOnline && !isOfflineGuest ? 'bg-cyanGlow-400' : 'bg-gold-400'
-                }`}
-              />
-            )}
-            <span className="hidden sm:inline">
-              {isOfflineGuest ? 'Offline' : isOnline ? 'Online' : 'Offline'}
-            </span>
-            {pendingSyncCount > 0 && (
-              <span className="rounded-full bg-gold-400 px-1 text-[9px] font-bold text-botanical-950">
-                {pendingSyncCount}
-              </span>
-            )}
-          </button>
-
-          {netMenuOpen && (
-            <div className="fixed left-3 right-3 top-14 z-50 rounded-2xl border border-white/15 bg-botanical-900 p-3.5 text-left shadow-2xl sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:w-72">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">
-                  {isOfflineGuest
-                    ? 'Mode Belajar Offline'
-                    : isOnline
-                      ? 'Terhubung ke Server'
-                      : 'Sedang Offline'}
-                </span>
-                <button
-                  type="button"
-                  disabled={syncing}
-                  onClick={() => void syncNow()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-cyanGlow-400/20 px-2 py-1 text-[10px] font-semibold text-cyanGlow-400 hover:bg-cyanGlow-400/30 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
-                  Sinkronkan
-                </button>
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-white/65">
-                {pendingSyncCount > 0
-                  ? `${pendingSyncCount} perubahan catatan/progres menunggu sinkron ke PostgreSQL.`
-                  : 'Model 3D, 199 tulang, 69 penanda bahu & OSPE aktif penuh baik offline maupun online.'}
-              </p>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setCustomServerUrl(serverInput);
-                  void syncNow();
-                  setNetMenuOpen(false);
-                }}
-                className="mt-3 space-y-1.5 border-t border-white/10 pt-2.5"
-              >
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                  Alamat Server Online (Opsional)
-                </label>
-                <input
-                  type="url"
-                  value={serverInput}
-                  onChange={(e) => setServerInput(e.target.value)}
-                  placeholder="Default otomatis (atau http://localhost:4010)"
-                  className="w-full rounded-lg border border-white/15 bg-botanical-950/80 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-cyanGlow-400"
-                />
-                <div className="flex gap-1.5">
-                  <button
-                    type="submit"
-                    className="flex-1 rounded-lg bg-cyanGlow-400 py-1.5 text-[11px] font-bold text-botanical-950"
-                  >
-                    Simpan & Cek
-                  </button>
-                  {serverInput && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setServerInput('');
-                        setCustomServerUrl('');
-                        void syncNow();
-                        setNetMenuOpen(false);
-                      }}
-                      className="rounded-lg border border-white/15 px-2.5 py-1.5 text-[11px] text-white/75"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              </form>
-            </div>
+        {/* Simple Online / Offline Status Indicator (no dropdown popup) */}
+        <span
+          title={
+            isOnline && !isOfflineGuest
+              ? 'Terhubung Online ke Server'
+              : 'Status Offline'
+          }
+          className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium sm:h-8 ${
+            isOnline && !isOfflineGuest
+              ? 'border-white/12 bg-white/5 text-cyanGlow-300'
+              : 'border-white/15 bg-white/5 text-gold-400'
+          }`}
+        >
+          {syncing ? (
+            <RefreshCw className="h-3 w-3 animate-spin" />
+          ) : (
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isOnline && !isOfflineGuest ? 'bg-cyanGlow-400' : 'bg-gold-400'
+              }`}
+            />
           )}
-        </div>
+          <span>{isOnline && !isOfflineGuest ? 'Online' : 'Offline'}</span>
+          {pendingSyncCount > 0 && (
+            <span className="rounded-full bg-gold-400 px-1 text-[9px] font-bold text-botanical-950">
+              {pendingSyncCount}
+            </span>
+          )}
+        </span>
 
         <button
           type="button"

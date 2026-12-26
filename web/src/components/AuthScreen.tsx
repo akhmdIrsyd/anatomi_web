@@ -18,7 +18,6 @@ export const AuthScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [classCode, setClassCode] = useState('');
-  const [loginClassCode, setLoginClassCode] = useState('');
   const [identifierNumber, setIdentifierNumber] = useState('');
   const [institution, setInstitution] = useState('');
 
@@ -31,7 +30,7 @@ export const AuthScreen: React.FC = () => {
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        await login(email, password, loginClassCode.trim() || undefined);
+        await login(email, password);
       } else {
         await register({
           email,
@@ -44,26 +43,6 @@ export const AuthScreen: React.FC = () => {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const loginDemo = async (demoRole: 'STUDENT' | 'LECTURER' | 'ADMIN') => {
-    setMode('login');
-    setError(null);
-    const creds = {
-      STUDENT: { email: 'mahasiswa@anatomica.ac.id', pass: 'mahasiswa123' },
-      LECTURER: { email: 'dosen@anatomica.ac.id', pass: 'dosen123' },
-      ADMIN: { email: 'admin@anatomica.ac.id', pass: 'admin123' },
-    }[demoRole];
-    setEmail(creds.email);
-    setPassword(creds.pass);
-    setSubmitting(true);
-    try {
-      await login(creds.email, creds.pass);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal masuk akun demo.');
     } finally {
       setSubmitting(false);
     }
@@ -299,24 +278,6 @@ export const AuthScreen: React.FC = () => {
                 />
               </div>
 
-              {mode === 'login' && (
-                <div className="rounded-xl border border-ivory-300 bg-ivory-50/70 p-3">
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-botanical-900">
-                    <KeyRound className="h-3.5 w-3.5 text-botanical-700" />
-                    <span>Kode Kelas Baru (Opsional · Mahasiswa)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={loginClassCode}
-                    onChange={(e) =>
-                      setLoginClassCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
-                    }
-                    placeholder="Contoh: ANAT-B (kosongkan jika tetap di kelas lama)"
-                    className="w-full rounded-lg border border-ivory-300 bg-white px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-botanical-900 outline-none focus:border-botanical-700"
-                  />
-                </div>
-              )}
-
               <button
                 type="submit"
                 disabled={submitting}
@@ -340,58 +301,24 @@ export const AuthScreen: React.FC = () => {
                 onClick={enterOfflineMode}
                 className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left transition ${
                   !isOnline
-                    ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100/70'
-                    : 'border-botanical-700/25 bg-teal-50/50 text-botanical-950 hover:border-teal-600 hover:bg-teal-50'
+                    ? 'border-gold-500/60 bg-ivory-100 text-botanical-950 hover:bg-ivory-200/70'
+                    : 'border-ivory-300 bg-[#EBF5F3]/75 text-botanical-950 hover:border-[#0F635D]/50 hover:bg-[#EBF5F3]'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <WifiOff className="h-4 w-4 shrink-0 text-teal-700" />
+                  <WifiOff className="h-4 w-4 shrink-0 text-[#0F635D]" />
                   <div>
                     <p className="text-xs font-bold">
                       Masuk sebagai Guest {!isOnline ? '(Server Offline)' : '(Offline / Tanpa Akun)'}
                     </p>
-                    <p className="text-[10px] text-slate-600">
+                    <p className="text-[10px] text-[#4E6268]">
                       Akses penuh semua fitur 3D, OSPE & latihan — hasil lokal & tidak dikirim ke
                       dokter/dosen
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-teal-700" />
+                <ArrowRight className="h-4 w-4 shrink-0 text-[#0F635D]" />
               </button>
-
-              {/* Quick 1-Click Demo Login (Mahasiswa, Dokter/Dosen, Admin) */}
-              <p className="mb-2 mt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Masuk Instan Akun Demo (Online)
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => loginDemo('STUDENT')}
-                  className="rounded-xl border border-ivory-300 bg-ivory-50 px-2.5 py-2 text-left transition hover:border-botanical-600/60 hover:bg-white disabled:opacity-60"
-                >
-                  <p className="text-xs font-semibold text-botanical-900">Mahasiswa</p>
-                  <p className="truncate text-[10px] text-slate-500">Kelas ANAT-A</p>
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => loginDemo('LECTURER')}
-                  className="rounded-xl border border-ivory-300 bg-ivory-50 px-2.5 py-2 text-left transition hover:border-gold-500/70 hover:bg-white disabled:opacity-60"
-                >
-                  <p className="text-xs font-semibold text-botanical-900">Dokter</p>
-                  <p className="truncate text-[10px] text-slate-500">Kelas & Mhs</p>
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => loginDemo('ADMIN')}
-                  className="rounded-xl border border-ivory-300 bg-ivory-50 px-2.5 py-2 text-left transition hover:border-violet-500/70 hover:bg-white disabled:opacity-60"
-                >
-                  <p className="text-xs font-semibold text-botanical-900">Admin</p>
-                  <p className="truncate text-[10px] text-slate-500">User & Kelas</p>
-                </button>
-              </div>
             </div>
           </div>
         </div>
