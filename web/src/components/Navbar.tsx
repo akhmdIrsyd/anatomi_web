@@ -13,8 +13,6 @@ import {
   Maximize,
   Minimize,
   RefreshCw,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import { ClassroomInfo, User } from '../types/anatomy';
 import { apiRequest } from '../lib/api';
@@ -313,25 +311,29 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <div className="hidden items-center gap-2 text-right md:flex">
           <div>
-            <p className="text-xs font-medium leading-tight text-white/95">{user.fullName}</p>
+            <p className="text-xs font-semibold leading-tight text-white/95">{user.fullName}</p>
             <p className="text-[11px] leading-tight text-white/55">
-              {user.role === 'STUDENT' && user.classroom
-                ? user.classroom.name
-                : user.institution}{' '}
-              ·{' '}
-              <span
-                className={
-                  user.role === 'ADMIN'
-                    ? 'text-violet-300'
-                    : user.role === 'LECTURER'
-                      ? 'text-amber-300'
-                      : user.role === 'STUDENT'
-                        ? 'text-cyanGlow-400'
-                        : 'text-slate-300'
-                }
-              >
-                {roleLabel}
-              </span>
+              {user.role === 'GUEST' ? (
+                <span>Akses Offline · Lokal</span>
+              ) : (
+                <>
+                  {user.role === 'STUDENT' && user.classroom
+                    ? user.classroom.code
+                    : user.institution}{' '}
+                  ·{' '}
+                  <span
+                    className={
+                      user.role === 'ADMIN'
+                        ? 'text-violet-300'
+                        : user.role === 'LECTURER'
+                          ? 'text-amber-300'
+                          : 'text-cyanGlow-400'
+                    }
+                  >
+                    {roleLabel}
+                  </span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -362,18 +364,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? 'Terhubung Online ke Server & PostgreSQL'
                   : 'Mode Offline — perubahan disimpan lokal'
             }
-            className={`flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-semibold transition sm:h-8 sm:px-2.5 sm:text-[11px] ${
+            className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition sm:h-8 ${
               isOnline && !isOfflineGuest
-                ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                ? 'border-white/12 bg-white/5 text-emerald-300 hover:bg-white/10'
+                : 'border-white/15 bg-white/5 text-amber-200/90 hover:bg-white/10'
             }`}
           >
             {syncing ? (
               <RefreshCw className="h-3 w-3 animate-spin" />
-            ) : isOnline && !isOfflineGuest ? (
-              <Wifi className="h-3 w-3" />
             ) : (
-              <WifiOff className="h-3 w-3" />
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isOnline && !isOfflineGuest ? 'bg-emerald-400' : 'bg-amber-300'
+                }`}
+              />
             )}
             <span className="hidden sm:inline">
               {isOfflineGuest ? 'Offline' : isOnline ? 'Online' : 'Offline'}

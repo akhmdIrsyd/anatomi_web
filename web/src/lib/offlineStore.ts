@@ -28,12 +28,12 @@ export interface LocalProgressEntry {
 export const OFFLINE_GUEST_USER: User = {
   id: 'offline-guest',
   email: 'guest@anatomica.local',
-  fullName: 'Tamu (Guest)',
+  fullName: 'Mode Guest',
   role: 'GUEST',
   isActive: true,
   identifierNumber: 'GUEST',
-  institution: 'Mode Guest (Offline & Online)',
-  cohort: 'Latihan Lokal · Tidak Dikirim ke Dosen',
+  institution: 'Akses Offline & Lokal',
+  cohort: 'Latihan Mandiri',
 };
 
 export function getCustomServerUrl(): string {

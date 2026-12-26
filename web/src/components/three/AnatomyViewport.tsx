@@ -4,8 +4,6 @@ import { Html, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
-  Focus,
-  Layers,
   Minus,
   PanelRightClose,
   PanelRightOpen,
@@ -13,7 +11,6 @@ import {
   Play,
   Plus,
   RotateCcw,
-  Sparkles,
   Sun,
   Tag,
 } from 'lucide-react';
@@ -317,7 +314,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   explodedFactor = 0,
   highlightMeshOverride,
   showLabelsDefault = true,
-  interactiveHint,
   panelOpen = true,
   mobileSheetExpanded = false,
   onTogglePanel,
@@ -639,9 +635,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     return [cx + side * sx * 0.32, cy + spread * sy * 0.55, cz + sz * 0.35];
   };
 
-  const fallbackTooltip = activeLandmark
-    ? `Bagian: ${activeLandmark.nameId} (${activeLandmark.nameLatin})`
-    : interactiveHint || null;
+  // Suppress duplicate bottom pill when a 3D part callout is already visible on the model
+  const fallbackTooltip = activePartMarker
+    ? null
+    : activeLandmark
+      ? `${activeLandmark.nameId} · ${activeLandmark.nameLatin}`
+      : null;
 
   return (
     <div className="viewport-radial relative h-full w-full overflow-hidden select-none">
@@ -700,9 +699,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         })}
       </svg>
 
-      {/* Top-Left Minimalist Floating Controls */}
-      <div className="absolute left-3.5 top-3.5 z-20 flex flex-wrap items-center gap-1.5 sm:left-5 sm:top-5">
-        <div className="flex items-center rounded-xl border border-white/12 bg-botanical-950/75 p-0.5 shadow-lg backdrop-blur-md">
+      {/* Top-Left Minimalist Unified Glass Bar */}
+      <div className="absolute left-3.5 top-3.5 z-20 flex flex-wrap items-center gap-2 sm:left-5 sm:top-5">
+        <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-botanical-950/65 p-1 shadow-lg backdrop-blur-xl">
           {(
             [
               { id: 'anterior', label: 'Depan' },
@@ -718,89 +717,81 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                 setManualPresetOverride(true);
                 setPreset(item.id);
               }}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
-                preset === item.id
-                  ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
-                  : 'text-white/70 hover:bg-white/10 hover:text-white'
+              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
+                preset === item.id && manualPresetOverride
+                  ? 'bg-white/15 text-white'
+                  : 'text-white/65 hover:bg-white/10 hover:text-white'
               }`}
             >
               {item.label}
             </button>
           ))}
-        </div>
 
-        {(onRenderModeChange || onToggleCartilage || onToggleSideLight) && (
-          <div className="hidden items-center gap-0.5 rounded-xl border border-white/12 bg-botanical-950/75 p-0.5 shadow-lg backdrop-blur-md sm:flex">
-            {onRenderModeChange &&
-              (
+          {onRenderModeChange && (
+            <>
+              <span className="mx-1 hidden h-3.5 w-px bg-white/15 sm:inline-block" />
+              {(
                 [
-                  { id: 'normal', label: 'Solid', icon: <Layers className="h-3.5 w-3.5" /> },
-                  { id: 'xray', label: 'X-Ray', icon: <Sparkles className="h-3.5 w-3.5" /> },
-                  { id: 'isolate', label: 'Isolasi', icon: <Focus className="h-3.5 w-3.5" /> },
-                ] as { id: RenderMode; label: string; icon: React.ReactNode }[]
+                  { id: 'normal', label: 'Solid' },
+                  { id: 'xray', label: 'X-Ray' },
+                ] as { id: RenderMode; label: string }[]
               ).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onRenderModeChange(m.id)}
-                  className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
-                    renderMode === m.id
-                      ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
-                      : 'text-white/65 hover:bg-white/10 hover:text-white'
+                  className={`hidden rounded-full px-2.5 py-1 text-xs font-medium transition sm:inline-flex ${
+                    renderMode === m.id || (m.id === 'normal' && renderMode === 'isolate')
+                      ? 'bg-cyanGlow-400/20 text-cyanGlow-300'
+                      : 'text-white/60 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  {m.icon}
-                  <span>{m.label}</span>
+                  {m.label}
                 </button>
               ))}
+            </>
+          )}
 
-            {(onToggleCartilage || onToggleSideLight) && onRenderModeChange && (
-              <span className="mx-1 h-4 w-px bg-white/15" />
-            )}
-
-            {onToggleCartilage && (
-              <button
-                type="button"
-                onClick={onToggleCartilage}
-                title="Tulang rawan / kartilago (K)"
-                className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
-                  showCartilage
-                    ? 'bg-cyanGlow-400/15 text-cyanGlow-400'
-                    : 'text-white/55 hover:text-white'
+          {onToggleCartilage && (
+            <button
+              type="button"
+              onClick={onToggleCartilage}
+              title="Tampilkan / sembunyikan kartilago (K)"
+              className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition md:inline-flex ${
+                showCartilage
+                  ? 'text-cyanGlow-300'
+                  : 'text-white/45 hover:text-white/80'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  showCartilage ? 'bg-cyanGlow-400' : 'bg-white/30'
                 }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    showCartilage ? 'bg-cyanGlow-400' : 'bg-white/35'
-                  }`}
-                />
-                <span>Kartilago</span>
-              </button>
-            )}
+              />
+              <span>Kartilago</span>
+            </button>
+          )}
 
-            {onToggleSideLight && (
-              <button
-                type="button"
-                onClick={onToggleSideLight}
-                title="Cahaya samping untuk mempertegas relief tulang"
-                className={`rounded-lg p-1.5 transition ${
-                  sideLight
-                    ? 'bg-amber-400/20 text-amber-200'
-                    : 'text-white/60 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Sun className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        )}
+          {onToggleSideLight && (
+            <button
+              type="button"
+              onClick={onToggleSideLight}
+              title="Cahaya samping relief tulang"
+              className={`hidden rounded-full p-1.5 transition md:inline-flex ${
+                sideLight
+                  ? 'bg-amber-400/20 text-amber-200'
+                  : 'text-white/55 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
 
-        {/* Surrounding Bone Opacity Slider (0% = hide all other bones, 100% = full solid) */}
+        {/* Sleek Surrounding Bone Opacity Control (0%–100%) */}
         {!onlyMeshKey && renderMode !== 'xray' && hasActiveFocus && (
-          <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-botanical-950/80 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
-            <span className="text-[10px] font-medium text-white/80 sm:text-[11px]">
-              Tulang lain
-            </span>
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-botanical-950/65 px-3 py-1.5 shadow-lg backdrop-blur-xl">
+            <span className="text-[11px] font-medium text-white/70">Tulang lain</span>
             <input
               type="range"
               min={0}
@@ -809,9 +800,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               aria-label="Opasitas tulang sekitar"
               value={surroundingOpacity}
               onChange={(e) => setSurroundingOpacity(parseFloat(e.target.value))}
-              className="h-1.5 w-20 cursor-pointer appearance-none rounded-lg bg-white/25 accent-cyanGlow-400 sm:w-24"
+              className="h-1 w-16 cursor-pointer appearance-none rounded-full bg-white/25 accent-cyanGlow-400 sm:w-20"
             />
-            <span className="w-7 text-right text-[10px] font-semibold tabular-nums text-cyanGlow-400">
+            <span className="w-7 text-right text-[10px] font-semibold tabular-nums text-white/85">
               {Math.round(surroundingOpacity * 100)}%
             </span>
           </div>
@@ -894,44 +885,45 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               );
               if (!hit) return null;
               const { pos, radius } = hit;
-              const coreR = Math.max(0.015, Math.min(0.036, radius * 0.09));
-              const glowR = Math.max(0.038, Math.min(0.095, radius * 0.25));
+              const coreR = Math.max(0.011, Math.min(0.024, radius * 0.068));
+              const glowR = Math.max(0.028, Math.min(0.068, radius * 0.19));
               return (
                 <group position={pos}>
-                  {/* Glowing golden spotlight patch highlighting the specific anatomical zone */}
+                  {/* Refined translucent golden area spotlight */}
                   <mesh renderOrder={8}>
                     <sphereGeometry args={[glowR, 20, 20]} />
                     <meshBasicMaterial
-                      color="#fbbf24"
+                      color="#f5c96b"
                       transparent
-                      opacity={0.42}
+                      opacity={0.28}
                       depthTest={false}
                       depthWrite={false}
                     />
                   </mesh>
-                  {/* Solid luminous golden beacon core */}
+                  {/* Crisp golden pinpoint beacon */}
                   <mesh renderOrder={10}>
                     <sphereGeometry args={[coreR, 18, 18]} />
                     <meshStandardMaterial
-                      color="#fef08a"
+                      color="#fef3c7"
                       emissive="#f59e0b"
-                      emissiveIntensity={1.9}
-                      roughness={0.18}
+                      emissiveIntensity={1.45}
+                      roughness={0.22}
                       depthTest={false}
                     />
                   </mesh>
-                  {/* Always-visible floating golden callout pointing directly to the selected part */}
+                  {/* Clean editorial dark-glass callout pill */}
                   <Html center zIndexRange={[60, 50]}>
                     <div className="pointer-events-none relative flex items-center">
-                      <span className="h-5 w-5 animate-ping rounded-full bg-amber-400/50" />
-                      <span className="absolute left-1 h-3 w-3 rounded-full border-2 border-white bg-amber-400 shadow-[0_0_14px_rgba(251,191,36,1)]" />
-                      <div className="absolute left-6 flex items-center">
-                        <span className="h-[1.5px] w-6 bg-amber-300 shadow" />
-                        <div className="whitespace-nowrap rounded-xl border border-amber-300/80 bg-botanical-950/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
-                          <div className="text-[11px] font-bold leading-tight text-amber-200">
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full border border-amber-200/90 bg-botanical-950/85 shadow-[0_0_12px_rgba(245,198,107,0.75)]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                      </span>
+                      <div className="absolute left-5 flex items-center">
+                        <span className="h-px w-5 bg-amber-300/75" />
+                        <div className="whitespace-nowrap rounded-lg border border-amber-200/35 bg-botanical-950/90 px-2.5 py-1 shadow-xl backdrop-blur-md">
+                          <div className="text-[11px] font-semibold leading-tight text-amber-100">
                             {activePartMarker.name}
                           </div>
-                          <div className="text-[10px] leading-tight text-white/80">
+                          <div className="text-[10px] leading-tight text-white/65">
                             {activePartMarker.alias}
                           </div>
                         </div>
@@ -960,7 +952,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                       onSelectPartMarker?.(part);
                     }}
                     title={`${part.name} (${part.alias})`}
-                    className="flex h-5 w-5 items-center justify-center rounded-full border border-cyanGlow-400/90 bg-botanical-950/90 text-[10px] font-bold text-cyanGlow-300 shadow-md transition hover:scale-125 hover:border-amber-300 hover:bg-amber-400 hover:text-botanical-950"
+                    className="flex h-4 w-4 items-center justify-center rounded-full border border-white/45 bg-botanical-950/85 text-[9px] font-semibold text-white/90 shadow-md transition hover:scale-125 hover:border-amber-300 hover:bg-amber-300 hover:text-botanical-950"
                   >
                     {idx + 1}
                   </button>

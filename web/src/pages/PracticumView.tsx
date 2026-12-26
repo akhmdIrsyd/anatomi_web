@@ -458,9 +458,9 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
         interactiveHint={viewportProps.hint}
       />
 
-      {/* CLEAN GUIDED PRACTICUM DRAWER */}
+      {/* ARCHIVAL MINIMALIST PRACTICUM DRAWER */}
       <aside
-        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-200/90 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[420px] lg:rounded-3xl ${
+        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-[#faf8f4]/96 shadow-[0_24px_60px_rgba(3,18,22,0.42)] backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[408px] lg:rounded-[26px] ${
           panelOpen
             ? mobileSheetExpanded
               ? 'h-[64dvh] lg:h-auto lg:translate-x-0 lg:opacity-100'

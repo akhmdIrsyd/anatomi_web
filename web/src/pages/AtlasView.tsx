@@ -80,6 +80,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
   const [selectedRegionIdx, setSelectedRegionIdx] = useState<number | null>(null);
   const [activeSubgroupFilter, setActiveSubgroupFilter] = useState<string>('ALL');
   const [activeBone, setActiveBone] = useState<EpitomeBone | null>(null);
+  const [boneDetailTab, setBoneDetailTab] = useState<'parts' | 'info'>('parts');
   const [selectedBonePart, setSelectedBonePart] = useState<BonePartLandmark | null>(null);
   const [activeDbStructure, setActiveDbStructure] = useState<AnatomicalStructure | null>(null);
   const [hoveredRegionSlug, setHoveredRegionSlug] = useState<string | null>(null);
@@ -250,6 +251,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     setHoveredRegionSlug(null);
     setShoulderMode(false);
     setActiveBone(bone);
+    setBoneDetailTab('parts');
     const parts = getLandmarksForBone(bone);
     setSelectedBonePart(parts[0] || null);
     setSelectedRegionIdx(bone.r);
@@ -517,9 +519,9 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
         interactiveHint={viewportHint}
       />
 
-      {/* CLEAN FLOATING DRAWER */}
+      {/* ARCHIVAL MINIMALIST FLOATING DRAWER */}
       <aside
-        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-ivory-200/90 bg-ivory-100/95 shadow-2xl backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[400px] lg:rounded-3xl ${
+        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-[#faf8f4]/96 shadow-[0_24px_60px_rgba(3,18,22,0.42)] backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[392px] lg:rounded-[26px] ${
           panelOpen
             ? mobileSheetExpanded
               ? 'h-[62dvh] lg:h-auto lg:translate-x-0 lg:opacity-100'
@@ -1225,40 +1227,61 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                 </button>
               )}
 
-              {/* Interactive 3D Parts & Landmarks for EVERY Bone Across ALL 6 Regions! */}
-              {activeBoneParts.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
-                      Bagian & Penanda 3D ({activeBoneParts.length})
-                    </span>
-                    <span className="text-[10px] text-slate-400">Klik untuk sorot di 3D</span>
-                  </div>
+              {/* Clean 2-Tab Split for Bone Detail: Penanda 3D | Ringkasan */}
+              {activeDbStructure && (
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/[0.045] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBoneDetailTab('parts')}
+                    className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                      boneDetailTab === 'parts'
+                        ? 'bg-white text-botanical-950 shadow-sm'
+                        : 'text-slate-500 hover:text-botanical-900'
+                    }`}
+                  >
+                    Penanda 3D ({activeBoneParts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoneDetailTab('info')}
+                    className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                      boneDetailTab === 'info'
+                        ? 'bg-white text-botanical-950 shadow-sm'
+                        : 'text-slate-500 hover:text-botanical-900'
+                    }`}
+                  >
+                    Ringkasan & Klinis
+                  </button>
+                </div>
+              )}
 
+              {/* TAB 1: Interactive 3D Parts & Landmarks */}
+              {(boneDetailTab === 'parts' || !activeDbStructure) && activeBoneParts.length > 0 && (
+                <div className="space-y-2.5">
                   {selectedBonePart && (
-                    <div className="rounded-2xl border border-amber-300/80 bg-amber-50/70 p-3.5 shadow-sm">
+                    <div className="rounded-2xl border border-stone-200/90 border-l-[3px] border-l-amber-500 bg-white p-3.5 shadow-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-sm font-bold text-botanical-950">
+                          <div className="text-sm font-semibold text-botanical-950">
                             {selectedBonePart.name}
                           </div>
-                          <div className="text-xs font-medium text-amber-800">
+                          <div className="text-xs font-medium text-teal-700">
                             {selectedBonePart.alias}
                           </div>
                         </div>
                         {selectedBonePart.ta && (
-                          <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-botanical-900">
+                          <span className="shrink-0 rounded-md bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                             TA2 {selectedBonePart.ta}
                           </span>
                         )}
                       </div>
-                      <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600">
                         {selectedBonePart.note}
                       </p>
                     </div>
                   )}
 
-                  <div className="max-h-56 divide-y divide-ivory-200/70 overflow-y-auto rounded-2xl border border-ivory-200 bg-white">
+                  <div className="max-h-[300px] divide-y divide-stone-200/60 overflow-y-auto rounded-2xl border border-stone-200/80 bg-white">
                     {activeBoneParts.map((part, idx) => {
                       const isAct = selectedBonePart?.id === part.id;
                       return (
@@ -1266,15 +1289,15 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                           key={part.id}
                           type="button"
                           onClick={() => setSelectedBonePart(part)}
-                          className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition ${
-                            isAct ? 'bg-amber-50/90' : 'hover:bg-ivory-50'
+                          className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition ${
+                            isAct ? 'bg-teal-50/70' : 'hover:bg-stone-50'
                           }`}
                         >
                           <span
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold transition ${
                               isAct
-                                ? 'bg-amber-400 text-botanical-950'
-                                : 'bg-ivory-100 text-slate-500'
+                                ? 'bg-botanical-950 text-amber-300'
+                                : 'bg-stone-100 text-slate-500'
                             }`}
                           >
                             {idx + 1}
@@ -1283,7 +1306,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                             <div className="truncate text-xs font-semibold text-botanical-950">
                               {part.name}
                             </div>
-                            <div className="truncate text-[10px] text-slate-500">{part.alias}</div>
+                            <div className="truncate text-[11px] text-slate-500">{part.alias}</div>
                           </div>
                         </button>
                       );
@@ -1292,14 +1315,15 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                 </div>
               )}
 
-              {activeDbStructure && (
+              {/* TAB 2: Summary & Clinical Notes */}
+              {boneDetailTab === 'info' && activeDbStructure && (
                 <div className="space-y-2.5">
-                  <div className="rounded-2xl border border-ivory-200 bg-white p-3.5 space-y-2.5">
+                  <div className="space-y-2.5 rounded-2xl border border-stone-200/80 bg-white p-4">
                     <p className="text-xs leading-relaxed text-slate-700">
                       {activeDbStructure.description}
                     </p>
                     {activeDbStructure.articulation && (
-                      <div className="border-t border-ivory-200/80 pt-2">
+                      <div className="border-t border-stone-200/70 pt-2.5">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Persendian
                         </span>
@@ -1311,7 +1335,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                   </div>
 
                   {activeDbStructure.clinicalNotes && (
-                    <div className="rounded-2xl border border-teal-200/70 bg-teal-50/60 p-3.5">
+                    <div className="rounded-2xl border border-teal-200/70 bg-teal-50/50 p-4">
                       <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-botanical-950">
                         <Stethoscope className="h-3.5 w-3.5 text-teal-700" />
                         Korelasi Klinis
