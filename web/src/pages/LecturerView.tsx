@@ -219,13 +219,6 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     void fetchAll();
   }, []);
 
-  // For Dosen (non-Admin), default quiz target classroom to their first created class
-  useEffect(() => {
-    if (!isAdmin && !editingQuizId && !quizClassroomId && overview?.classrooms.length) {
-      setQuizClassroomId(overview.classrooms[0].id);
-    }
-  }, [isAdmin, editingQuizId, quizClassroomId, overview]);
-
   useEffect(() => {
     if (!selectedStruct) return;
     setEditNameId(selectedStruct.nameId);
@@ -1768,7 +1761,9 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 className="rounded-xl border border-ivory-300 bg-white px-3 py-1.5 text-xs font-semibold text-botanical-900 outline-none"
               >
                 <option value="ALL">Semua Kuis</option>
-                {isAdmin && <option value="GLOBAL">Khusus Semua Kelas</option>}
+                <option value="GLOBAL">
+                  {isAdmin ? 'Khusus Semua Kelas' : 'Semua Kelas yang Saya Buat'}
+                </option>
                 {overview.classrooms.map((c) => (
                   <option key={c.id} value={c.id}>
                     Kelas {c.code}
@@ -1802,7 +1797,11 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                           {q.isPublished ? 'Dipublikasikan · Online' : 'Draft'}
                         </span>
                         <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
-                          {q.classroomCode ? `Kelas ${q.classroomCode}` : 'Semua Kelas'}
+                          {q.classroomCode
+                            ? `Kelas ${q.classroomCode}`
+                            : isAdmin
+                              ? 'Semua Kelas'
+                              : 'Semua Kelas Saya'}
                         </span>
                         <span className="text-xs text-slate-500">{q.regionName}</span>
                       </div>
@@ -1898,19 +1897,16 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
             ) : (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Target Kelas {!isAdmin && '(Wajib — Kelas Anda)'}
+                  Target Kelas
                 </label>
                 <select
-                  required={!isAdmin}
                   value={quizClassroomId}
                   onChange={(e) => setQuizClassroomId(e.target.value)}
                   className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
                 >
-                  {isAdmin ? (
-                    <option value="">Semua Kelas Aktif</option>
-                  ) : (
-                    <option value="">-- Pilih Kelas Anda --</option>
-                  )}
+                  <option value="">
+                    {isAdmin ? 'Semua Kelas Aktif' : 'Semua Kelas yang Saya Buat'}
+                  </option>
                   {overview.classrooms.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code} · {c.name} {!c.isActive ? '(Nonaktif)' : ''}

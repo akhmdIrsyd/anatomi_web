@@ -756,11 +756,7 @@ router.post('/quizzes', async (req, res) => {
   const targetClassroomId = parsed.data.classroomId || null;
 
   try {
-    if (!isAdmin) {
-      if (!targetClassroomId) {
-        res.status(400).json({ error: 'Dosen wajib memilih salah satu kelas yang Anda buat untuk kuis ini.' });
-        return;
-      }
+    if (!isAdmin && targetClassroomId) {
       const cls = await prisma.classroom.findUnique({ where: { id: targetClassroomId } });
       if (!cls || cls.createdById !== req.user!.userId) {
         res.status(403).json({ error: 'Dosen hanya dapat membuat kuis di kelas yang Anda buat sendiri.' });
@@ -847,11 +843,7 @@ router.put('/quizzes/:id', async (req, res) => {
       res.status(403).json({ error: 'Anda hanya dapat mengubah kuis yang Anda buat sendiri.' });
       return;
     }
-    if (!isAdmin) {
-      if (!targetClassroomId) {
-        res.status(400).json({ error: 'Dosen wajib memilih kelas yang Anda buat sendiri.' });
-        return;
-      }
+    if (!isAdmin && targetClassroomId) {
       const cls = await prisma.classroom.findUnique({ where: { id: targetClassroomId } });
       if (!cls || cls.createdById !== req.user!.userId) {
         res.status(403).json({ error: 'Dosen hanya dapat menempatkan kuis di kelas yang Anda buat sendiri.' });
