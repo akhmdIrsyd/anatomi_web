@@ -14,6 +14,7 @@ import {
   Save,
   Search,
   Trash2,
+  UserMinus,
   UserPlus,
   Users,
   X,
@@ -60,9 +61,21 @@ interface LecturerOverview {
     classroomId: string | null;
     classroomCode: string | null;
     classroomName: string | null;
+    createdByName?: string;
     questionCount: number;
     attemptCount: number;
   }[];
+}
+
+interface ClassMemberItem {
+  id: string;
+  fullName: string;
+  email: string;
+  identifierNumber: string;
+  isActive: boolean;
+  masteryPercent: number;
+  attemptCount: number;
+  averageScore: number | null;
 }
 
 interface ManagedUser {
@@ -118,13 +131,19 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   // Overview filter
   const [classFilterId, setClassFilterId] = useState<string>('ALL');
 
-  // Class create state
+  // Class create / edit / detail & kick state
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [clsName, setClsName] = useState('');
   const [clsCode, setClsCode] = useState('');
   const [clsDesc, setClsDesc] = useState('');
   const [clsActive, setClsActive] = useState(true);
   const [creatingClass, setCreatingClass] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const [detailClass, setDetailClass] = useState<ClassroomInfo | null>(null);
+  const [classMembers, setClassMembers] = useState<ClassMemberItem[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [kickingMemberId, setKickingMemberId] = useState<string | null>(null);
 
   // User management state
   const [userSearch, setUserSearch] = useState('');
@@ -200,6 +219,13 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     void fetchAll();
   }, []);
 
+  // For Dosen (non-Admin), default quiz target classroom to their first created class
+  useEffect(() => {
+    if (!isAdmin && !editingQuizId && !quizClassroomId && overview?.classrooms.length) {
+      setQuizClassroomId(overview.classrooms[0].id);
+    }
+  }, [isAdmin, editingQuizId, quizClassroomId, overview]);
+
   useEffect(() => {
     if (!selectedStruct) return;
     setEditNameId(selectedStruct.nameId);
@@ -210,7 +236,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     setEditModelUrl(selectedStruct.modelUrl || '');
   }, [selectedStruct]);
 
-  // ===== CLASS HANDLERS =====
+  // ===== CLASS HANDLERS (CREATE, EDIT, DETAIL, KICK, TOGGLE, DELETE) =====
   const generateRandomCode = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let suffix = '';
@@ -218,29 +244,91 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     setClsCode(`ANAT-${suffix}`);
   };
 
-  const handleCreateClass = async (e: React.FormEvent) => {
+  const resetClassForm = () => {
+    setEditingClassId(null);
+    setClsName('');
+    setClsCode('');
+    setClsDesc('');
+    setClsActive(true);
+  };
+
+  const handleStartEditClass = (cls: ClassroomInfo) => {
+    setEditingClassId(cls.id);
+    setClsName(cls.name);
+    setClsCode(cls.code);
+    setClsDesc(cls.description || '');
+    setClsActive(cls.isActive);
+  };
+
+  const handleSaveClass = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingClass(true);
     try {
-      await apiRequest('/lecturer/classes', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: clsName,
-          code: clsCode.trim().toUpperCase(),
-          description: clsDesc,
-          isActive: clsActive,
-        }),
-      });
-      setClsName('');
-      setClsCode('');
-      setClsDesc('');
-      setClsActive(true);
+      const payload = {
+        name: clsName,
+        code: clsCode.trim().toUpperCase(),
+        description: clsDesc,
+        isActive: clsActive,
+      };
+      if (editingClassId) {
+        await apiRequest(`/lecturer/classes/${editingClassId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        showNotice(`Kelas "${clsName}" berhasil diperbarui.`);
+      } else {
+        await apiRequest('/lecturer/classes', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        showNotice('Kelas baru berhasil dibuat.');
+      }
+      resetClassForm();
       await fetchAll();
-      showNotice('Kelas baru berhasil dibuat.');
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Gagal membuat kelas.', 'err');
+      showNotice(err instanceof Error ? err.message : 'Gagal menyimpan kelas.', 'err');
     } finally {
       setCreatingClass(false);
+    }
+  };
+
+  const handleOpenClassDetail = async (cls: ClassroomInfo) => {
+    setDetailClass(cls);
+    setLoadingMembers(true);
+    try {
+      const res = await apiRequest<{ members: ClassMemberItem[] }>(
+        `/lecturer/classes/${cls.id}/members`
+      );
+      setClassMembers(res.members || []);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Gagal memuat peserta kelas.', 'err');
+      setDetailClass(null);
+    } finally {
+      setLoadingMembers(false);
+    }
+  };
+
+  const handleKickMember = async (member: ClassMemberItem) => {
+    if (!detailClass) return;
+    if (
+      !window.confirm(
+        `Keluarkan (kick) "${member.fullName}" dari kelas ${detailClass.code}? Akun mahasiswa tetap ada namun dilepas dari kelas ini.`
+      )
+    ) {
+      return;
+    }
+    setKickingMemberId(member.id);
+    try {
+      await apiRequest(`/lecturer/classes/${detailClass.id}/members/${member.id}`, {
+        method: 'DELETE',
+      });
+      setClassMembers((prev) => prev.filter((m) => m.id !== member.id));
+      await fetchAll();
+      showNotice(`${member.fullName} berhasil dikeluarkan dari kelas ${detailClass.code}.`);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Gagal mengeluarkan mahasiswa.', 'err');
+    } finally {
+      setKickingMemberId(null);
     }
   };
 
@@ -707,22 +795,33 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
           {/* Left: Existing Classes List */}
           <div className="space-y-3 lg:col-span-7">
-            <div className="flex items-center justify-between">
-              <h2 className="font-serif text-xl font-semibold text-botanical-900">
-                Daftar Kelas ({overview.stats.totalActiveClasses} aktif / {overview.stats.totalClasses} total)
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-xl font-semibold text-botanical-900">
+                  Daftar Kelas ({overview.stats.totalActiveClasses} aktif / {overview.stats.totalClasses} total)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {isAdmin
+                    ? 'Admin dapat melihat, mengubah, menghapus, dan mengeluarkan peserta dari semua kelas.'
+                    : 'Anda mengelola kelas yang Anda buat sendiri — klik Detail untuk melihat peserta atau kick.'}
+                </p>
+              </div>
             </div>
 
             {overview.classrooms.length === 0 ? (
               <div className="rounded-2xl border border-ivory-300 bg-white p-6 text-center text-sm text-slate-500">
-                Belum ada kelas. Buat kelas pertama Anda di formulir sebelah kanan.
+                Belum ada kelas yang Anda buat. Buat kelas pertama Anda di formulir sebelah kanan.
               </div>
             ) : (
               overview.classrooms.map((cls) => (
                 <div
                   key={cls.id}
                   className={`rounded-2xl border bg-white p-4 transition ${
-                    cls.isActive ? 'border-ivory-300' : 'border-ivory-200 bg-ivory-50/80 opacity-80'
+                    editingClassId === cls.id
+                      ? 'border-botanical-700 ring-2 ring-botanical-700/15'
+                      : cls.isActive
+                        ? 'border-ivory-300'
+                        : 'border-ivory-200 bg-ivory-50/80 opacity-85'
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -731,8 +830,8 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                             cls.isActive
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-200 text-slate-600'
+                              ? 'bg-[#EBF5F3] text-[#0F635D]'
+                              : 'bg-ivory-200 text-slate-600'
                           }`}
                         >
                           {cls.isActive ? 'Aktif' : 'Nonaktif'}
@@ -745,14 +844,19 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                         >
                           <span>{cls.code}</span>
                           {copiedCode === cls.code ? (
-                            <Check className="h-3 w-3 text-emerald-600" />
+                            <Check className="h-3 w-3 text-[#0F635D]" />
                           ) : (
                             <Copy className="h-3 w-3 text-slate-500" />
                           )}
                         </button>
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs font-medium text-slate-600">
                           {cls.memberCount || 0} mahasiswa
                         </span>
+                        {isAdmin && cls.lecturerName && (
+                          <span className="text-[11px] text-slate-400">
+                            · Pembuat: {cls.lecturerName}
+                          </span>
+                        )}
                       </div>
 
                       <h3 className="mt-2 font-serif text-lg font-semibold text-botanical-900">
@@ -763,14 +867,31 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenClassDetail(cls)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-botanical-700/30 bg-[#EBF5F3] px-3 py-1.5 text-xs font-semibold text-[#0F635D] transition hover:bg-[#d8ede9]"
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        <span>Detail ({cls.memberCount || 0})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditClass(cls)}
+                        title="Edit nama, kode & deskripsi kelas"
+                        className="rounded-xl border border-ivory-300 bg-white p-2 text-slate-600 hover:bg-ivory-100 hover:text-botanical-900"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleToggleClassActive(cls.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        title={cls.isActive ? 'Nonaktifkan kelas' : 'Aktifkan kelas'}
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
                           cls.isActive
-                            ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                            : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            ? 'border-ivory-300 bg-ivory-100 text-botanical-900 hover:bg-ivory-200'
+                            : 'border-[#0F635D]/30 bg-[#EBF5F3] text-[#0F635D]'
                         }`}
                       >
                         <Power className="h-3.5 w-3.5" />
@@ -791,16 +912,31 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
             )}
           </div>
 
-          {/* Right: Create New Class Form */}
+          {/* Right: Create / Edit Class Form */}
           <form
-            onSubmit={handleCreateClass}
+            onSubmit={handleSaveClass}
             className="h-fit space-y-4 rounded-2xl border border-ivory-300 bg-white p-5 lg:col-span-5"
           >
-            <div className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-botanical-800" />
-              <h2 className="font-serif text-xl font-semibold text-botanical-900">
-                Buat Kelas Baru
-              </h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {editingClassId ? (
+                  <Edit3 className="h-4 w-4 text-botanical-800" />
+                ) : (
+                  <Plus className="h-4 w-4 text-botanical-800" />
+                )}
+                <h2 className="font-serif text-xl font-semibold text-botanical-900">
+                  {editingClassId ? 'Edit Kelas' : 'Buat Kelas Baru'}
+                </h2>
+              </div>
+              {editingClassId && (
+                <button
+                  type="button"
+                  onClick={resetClassForm}
+                  className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-ivory-100"
+                >
+                  <X className="h-3.5 w-3.5" /> Batal
+                </button>
+              )}
             </div>
 
             <div>
@@ -860,7 +996,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 className="h-4 w-4 accent-botanical-800"
               />
               <span className="text-xs font-semibold text-botanical-900">
-                Tentukan kelas langsung AKTIF (bisa dipilih mahasiswa)
+                Status kelas AKTIF (bisa dipilih & dimasuki mahasiswa)
               </span>
             </label>
 
@@ -869,10 +1005,110 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
               disabled={creatingClass}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-botanical-900 py-2.5 text-sm font-semibold text-white transition hover:bg-botanical-800 disabled:opacity-60"
             >
-              <Plus className="h-4 w-4" />
-              <span>{creatingClass ? 'Membuat...' : 'Simpan Kelas Baru'}</span>
+              {editingClassId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <span>
+                {creatingClass
+                  ? 'Menyimpan...'
+                  : editingClassId
+                    ? 'Simpan Perubahan Kelas'
+                    : 'Simpan Kelas Baru'}
+              </span>
             </button>
           </form>
+
+          {/* Class Detail & Members Modal (with Kick button!) */}
+          {detailClass && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-botanical-950/60 p-4 backdrop-blur-sm"
+              onClick={() => setDetailClass(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-white shadow-2xl"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-ivory-200 px-6 py-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-xs font-bold text-botanical-900">
+                        {detailClass.code}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          detailClass.isActive
+                            ? 'bg-[#EBF5F3] text-[#0F635D]'
+                            : 'bg-ivory-200 text-slate-600'
+                        }`}
+                      >
+                        {detailClass.isActive ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+                    <h3 className="mt-1 font-serif text-xl font-semibold text-botanical-900">
+                      {detailClass.name}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Daftar peserta mahasiswa di kelas ini ({classMembers.length} orang)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailClass(null)}
+                    className="rounded-full p-1.5 text-slate-400 hover:bg-ivory-100 hover:text-botanical-900"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5">
+                  {loadingMembers ? (
+                    <p className="py-10 text-center text-xs text-slate-500">
+                      Memuat daftar mahasiswa...
+                    </p>
+                  ) : classMembers.length === 0 ? (
+                    <div className="rounded-2xl border border-ivory-200 bg-ivory-50 p-8 text-center text-xs text-slate-500">
+                      Belum ada mahasiswa yang tergabung di kelas <b>{detailClass.code}</b>. Bagikan
+                      kode kelas agar mahasiswa dapat bergabung.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-ivory-200 overflow-hidden rounded-2xl border border-ivory-300">
+                      {classMembers.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3 hover:bg-ivory-50/70"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-botanical-900">
+                              {m.fullName}
+                            </p>
+                            <p className="truncate text-xs text-slate-500">
+                              <span className="font-mono">{m.identifierNumber}</span> · {m.email}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                              <span>Progres: <b>{m.masteryPercent}%</b></span>
+                              <span>Kuis: <b>{m.attemptCount}×</b></span>
+                              <span>
+                                Rata-rata:{' '}
+                                <b>{m.averageScore !== null ? `${m.averageScore}%` : '—'}</b>
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={kickingMemberId === m.id}
+                            onClick={() => handleKickMember(m)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            <UserMinus className="h-3.5 w-3.5" />
+                            <span>{kickingMemberId === m.id ? 'Mengeluarkan...' : 'Kick'}</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1532,7 +1768,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 className="rounded-xl border border-ivory-300 bg-white px-3 py-1.5 text-xs font-semibold text-botanical-900 outline-none"
               >
                 <option value="ALL">Semua Kuis</option>
-                <option value="GLOBAL">Khusus Semua Kelas</option>
+                {isAdmin && <option value="GLOBAL">Khusus Semua Kelas</option>}
                 {overview.classrooms.map((c) => (
                   <option key={c.id} value={c.id}>
                     Kelas {c.code}
@@ -1540,71 +1776,84 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 ))}
               </select>
             </div>
-            {filteredQuizzes.map((q) => (
-              <div key={q.id} className="rounded-2xl border border-ivory-300 bg-white p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          q.isPublished
-                            ? 'bg-[#EBF5F3] text-[#0F635D]'
-                            : 'bg-ivory-200 text-slate-600'
-                        }`}
-                      >
-                        {q.isPublished ? 'Dipublikasikan · Online' : 'Draft'}
-                      </span>
-                      <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
-                        {q.classroomCode ? `Kelas ${q.classroomCode}` : 'Semua Kelas'}
-                      </span>
-                      <span className="text-xs text-slate-500">{q.regionName}</span>
+            <p className="text-xs text-slate-500">
+              {isAdmin
+                ? 'Admin dapat melihat dan mengelola seluruh kuis dari semua kelas.'
+                : 'Hanya menampilkan kuis yang Anda buat untuk kelas Anda sendiri.'}
+            </p>
+            {filteredQuizzes.length === 0 ? (
+              <div className="rounded-2xl border border-ivory-300 bg-white p-6 text-center text-xs text-slate-500">
+                Belum ada kuis yang Anda buat. Buat kuis dengan 1 judul dan banyak soal di formulir
+                sebelah kanan.
+              </div>
+            ) : (
+              filteredQuizzes.map((q) => (
+                <div key={q.id} className="rounded-2xl border border-ivory-300 bg-white p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            q.isPublished
+                              ? 'bg-[#EBF5F3] text-[#0F635D]'
+                              : 'bg-ivory-200 text-slate-600'
+                          }`}
+                        >
+                          {q.isPublished ? 'Dipublikasikan · Online' : 'Draft'}
+                        </span>
+                        <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
+                          {q.classroomCode ? `Kelas ${q.classroomCode}` : 'Semua Kelas'}
+                        </span>
+                        <span className="text-xs text-slate-500">{q.regionName}</span>
+                      </div>
+                      <p className="mt-1.5 font-serif text-lg font-semibold text-botanical-900">
+                        {q.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-600">{q.description}</p>
+                      <p className="mt-2 text-xs text-slate-400">
+                        {q.questionCount} soal · {q.durationMinutes} mnt · {q.attemptCount} pengerjaan
+                        {isAdmin && q.createdByName ? ` · Pembuat: ${q.createdByName}` : ''}
+                      </p>
                     </div>
-                    <p className="mt-1.5 font-serif text-lg font-semibold text-botanical-900">
-                      {q.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-600">{q.description}</p>
-                    <p className="mt-2 text-xs text-slate-400">
-                      {q.questionCount} soal · {q.durationMinutes} mnt · {q.attemptCount} pengerjaan
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={loadingEditQuiz}
-                      onClick={() => handleEditQuiz(q.id)}
-                      title="Edit judul & tambah/ubah soal"
-                      className="rounded-lg border border-ivory-300 p-2 text-slate-600 hover:bg-ivory-100 hover:text-botanical-900"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePublish(q.id)}
-                      title={q.isPublished ? 'Jadikan draft' : 'Publikasikan'}
-                      className="rounded-lg border border-ivory-300 p-2 text-slate-600 hover:bg-ivory-100"
-                    >
-                      {q.isPublished ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteQuiz(q.id)}
-                      title="Hapus kuis"
-                      className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={loadingEditQuiz}
+                        onClick={() => handleEditQuiz(q.id)}
+                        title="Edit judul & tambah/ubah soal"
+                        className="rounded-lg border border-ivory-300 p-2 text-slate-600 hover:bg-ivory-100 hover:text-botanical-900"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePublish(q.id)}
+                        title={q.isPublished ? 'Jadikan draft' : 'Publikasikan'}
+                        className="rounded-lg border border-ivory-300 p-2 text-slate-600 hover:bg-ivory-100"
+                      >
+                        {q.isPublished ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuiz(q.id)}
+                        title="Hapus kuis"
+                        className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           <form
             onSubmit={handleSaveQuiz}
             className="space-y-4 rounded-2xl border border-ivory-300 bg-white p-5 lg:col-span-6"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {editingQuizId ? (
                   <Edit3 className="h-4 w-4 text-botanical-800" />
@@ -1612,35 +1861,64 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                   <Plus className="h-4 w-4 text-botanical-800" />
                 )}
                 <h2 className="font-serif text-xl font-semibold text-botanical-900">
-                  {editingQuizId ? 'Edit Kuis Online Kelas' : 'Buat Kuis Online Kelas Baru'}
+                  {editingQuizId ? 'Edit Kuis Online Kelas' : 'Buat Kuis Online Kelas'}
                 </h2>
               </div>
-              {editingQuizId && (
-                <button
-                  type="button"
-                  onClick={resetQuizForm}
-                  className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-ivory-100"
-                >
-                  <X className="h-3.5 w-3.5" /> Batal Edit
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full bg-[#EBF5F3] px-2.5 py-0.5 text-[10px] font-bold text-[#0F635D]">
+                  1 Judul · Multi-Soal
+                </span>
+                {editingQuizId && (
+                  <button
+                    type="button"
+                    onClick={resetQuizForm}
+                    className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-ivory-100"
+                  >
+                    <X className="h-3.5 w-3.5" /> Batal
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Target Kelas</label>
-              <select
-                value={quizClassroomId}
-                onChange={(e) => setQuizClassroomId(e.target.value)}
-                className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
-              >
-                <option value="">Semua Kelas Aktif</option>
-                {overview.classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} · {c.name} {!c.isActive ? '(Nonaktif)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!isAdmin && overview.classrooms.length === 0 ? (
+              <div className="rounded-xl border border-ivory-300 border-l-[3px] border-l-gold-500 bg-ivory-50 p-4 text-xs text-botanical-900">
+                <p className="font-bold">Buat Kelas Terlebih Dahulu</p>
+                <p className="mt-1 text-slate-600">
+                  Dosen hanya dapat membuat kuis di kelas yang Anda buat sendiri. Silakan buat kelas
+                  terlebih dahulu di tab <b>Kelola Kelas</b>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('classes')}
+                  className="mt-2.5 rounded-lg bg-botanical-900 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  Buka Kelola Kelas →
+                </button>
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Target Kelas {!isAdmin && '(Wajib — Kelas Anda)'}
+                </label>
+                <select
+                  required={!isAdmin}
+                  value={quizClassroomId}
+                  onChange={(e) => setQuizClassroomId(e.target.value)}
+                  className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
+                >
+                  {isAdmin ? (
+                    <option value="">Semua Kelas Aktif</option>
+                  ) : (
+                    <option value="">-- Pilih Kelas Anda --</option>
+                  )}
+                  {overview.classrooms.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} · {c.name} {!c.isActive ? '(Nonaktif)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Judul Kuis</label>

@@ -9,11 +9,16 @@ const router = Router();
 
 router.use(requireAuth, requireRole(UserRole.LECTURER, UserRole.ADMIN));
 
-router.get('/overview', async (_req, res) => {
+router.get('/overview', async (req, res) => {
   try {
+    const isAdmin = req.user!.role === UserRole.ADMIN;
+    const userId = req.user!.userId;
+
     const [learners, quizzes, attempts, structuresCount, classrooms] = await Promise.all([
       prisma.user.findMany({
-        where: { role: UserRole.STUDENT },
+        where: isAdmin
+          ? { role: UserRole.STUDENT }
+          : { role: UserRole.STUDENT, classroom: { createdById: userId } },
         orderBy: { fullName: 'asc' },
         select: {
           id: true,
@@ -39,14 +44,17 @@ router.get('/overview', async (_req, res) => {
         },
       }),
       prisma.practicumQuiz.findMany({
+        where: isAdmin ? {} : { createdById: userId },
         orderBy: { createdAt: 'desc' },
         include: {
           region: { select: { nameId: true } },
           classroom: { select: { id: true, name: true, code: true } },
+          createdBy: { select: { id: true, fullName: true } },
           _count: { select: { questions: true, attempts: true } },
         },
       }),
       prisma.quizAttempt.findMany({
+        where: isAdmin ? {} : { quiz: { createdById: userId } },
         orderBy: { completedAt: 'desc' },
         take: 30,
         include: {
@@ -56,9 +64,11 @@ router.get('/overview', async (_req, res) => {
       }),
       prisma.anatomicalStructure.count(),
       prisma.classroom.findMany({
+        where: isAdmin ? {} : { createdById: userId },
         orderBy: { createdAt: 'desc' },
         include: {
-          _count: { select: { members: true } },
+          createdBy: { select: { id: true, fullName: true } },
+          _count: { select: { members: true, quizzes: true } },
         },
       }),
     ]);
@@ -112,7 +122,10 @@ router.get('/overview', async (_req, res) => {
         code: c.code,
         description: c.description,
         isActive: c.isActive,
+        createdById: c.createdById,
+        lecturerName: c.createdBy.fullName,
         memberCount: c._count.members,
+        quizCount: c._count.quizzes,
         createdAt: c.createdAt,
       })),
       quizzes: quizzes.map((q) => ({
@@ -125,6 +138,8 @@ router.get('/overview', async (_req, res) => {
         classroomId: q.classroomId,
         classroomCode: q.classroom?.code || null,
         classroomName: q.classroom?.name || null,
+        createdById: q.createdById,
+        createdByName: q.createdBy.fullName,
         questionCount: q._count.questions,
         attemptCount: q._count.attempts,
         createdAt: q.createdAt,
@@ -137,7 +152,7 @@ router.get('/overview', async (_req, res) => {
   }
 });
 
-// ================= CLASSROOM MANAGEMENT =================
+// ================= CLASSROOM MANAGEMENT (ADMIN: ALL | DOSEN: OWN CLASSES ONLY) =================
 
 const createClassSchema = z.object({
   name: z.string().min(3, 'Nama kelas minimal 3 karakter'),
@@ -150,12 +165,15 @@ const createClassSchema = z.object({
   isActive: z.boolean().optional().default(true),
 });
 
-router.get('/classes', async (_req, res) => {
+router.get('/classes', async (req, res) => {
   try {
+    const isAdmin = req.user!.role === UserRole.ADMIN;
     const classrooms = await prisma.classroom.findMany({
+      where: isAdmin ? {} : { createdById: req.user!.userId },
       orderBy: { createdAt: 'desc' },
       include: {
-        _count: { select: { members: true } },
+        createdBy: { select: { fullName: true } },
+        _count: { select: { members: true, quizzes: true } },
       },
     });
     res.json({
@@ -165,7 +183,10 @@ router.get('/classes', async (_req, res) => {
         code: c.code,
         description: c.description,
         isActive: c.isActive,
+        createdById: c.createdById,
+        lecturerName: c.createdBy.fullName,
         memberCount: c._count.members,
+        quizCount: c._count.quizzes,
         createdAt: c.createdAt,
       })),
     });
@@ -207,11 +228,167 @@ router.post('/classes', async (req, res) => {
   }
 });
 
-router.patch('/classes/:id/toggle', async (req, res) => {
+router.put('/classes/:id', async (req, res) => {
+  const parsed = createClassSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data kelas tidak valid.' });
+    return;
+  }
+
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  const normalizedCode = parsed.data.code.trim().toUpperCase();
+
   try {
     const existing = await prisma.classroom.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && existing.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengubah kelas yang Anda buat sendiri.' });
+      return;
+    }
+
+    if (normalizedCode !== existing.code) {
+      const dup = await prisma.classroom.findUnique({ where: { code: normalizedCode } });
+      if (dup) {
+        res.status(409).json({ error: `Kode kelas "${normalizedCode}" sudah digunakan.` });
+        return;
+      }
+    }
+
+    const updated = await prisma.classroom.update({
+      where: { id: existing.id },
+      data: {
+        name: parsed.data.name.trim(),
+        code: normalizedCode,
+        description: parsed.data.description.trim(),
+        isActive: parsed.data.isActive,
+      },
+    });
+
+    res.json({ classroom: updated });
+  } catch (err) {
+    console.error('Update class error:', err);
+    res.status(500).json({ error: 'Gagal memperbarui kelas.' });
+  }
+});
+
+router.get('/classes/:id/members', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  try {
+    const [classroom, structuresCount] = await Promise.all([
+      prisma.classroom.findUnique({
+        where: { id: req.params.id },
+        include: {
+          createdBy: { select: { fullName: true } },
+          members: {
+            where: { role: UserRole.STUDENT },
+            orderBy: { fullName: 'asc' },
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              identifierNumber: true,
+              isActive: true,
+              createdAt: true,
+              studyProgress: { select: { status: true } },
+              quizAttempts: { select: { percentage: true, completedAt: true } },
+            },
+          },
+        },
+      }),
+      prisma.anatomicalStructure.count(),
+    ]);
+
+    if (!classroom) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && classroom.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat melihat detail kelas yang Anda buat sendiri.' });
+      return;
+    }
+
+    const members = classroom.members.map((m) => {
+      const mastered = m.studyProgress.filter((p) => p.status === 'MASTERED').length;
+      const avgScore =
+        m.quizAttempts.length > 0
+          ? Math.round(
+              m.quizAttempts.reduce((acc, a) => acc + a.percentage, 0) / m.quizAttempts.length
+            )
+          : null;
+      return {
+        id: m.id,
+        fullName: m.fullName,
+        email: m.email,
+        identifierNumber: m.identifierNumber,
+        isActive: m.isActive,
+        masteryPercent: structuresCount > 0 ? Math.round((mastered / structuresCount) * 100) : 0,
+        attemptCount: m.quizAttempts.length,
+        averageScore: avgScore,
+        createdAt: m.createdAt,
+      };
+    });
+
+    res.json({
+      classroom: {
+        id: classroom.id,
+        name: classroom.name,
+        code: classroom.code,
+        description: classroom.description,
+        isActive: classroom.isActive,
+        lecturerName: classroom.createdBy.fullName,
+      },
+      members,
+    });
+  } catch (err) {
+    console.error('Get class members error:', err);
+    res.status(500).json({ error: 'Gagal memuat peserta kelas.' });
+  }
+});
+
+router.delete('/classes/:id/members/:studentId', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  try {
+    const classroom = await prisma.classroom.findUnique({ where: { id: req.params.id } });
+    if (!classroom) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && classroom.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengeluarkan peserta dari kelas yang Anda buat.' });
+      return;
+    }
+
+    const student = await prisma.user.findUnique({ where: { id: req.params.studentId } });
+    if (!student || student.classroomId !== classroom.id) {
+      res.status(404).json({ error: 'Mahasiswa tidak berada di kelas ini.' });
+      return;
+    }
+
+    await prisma.user.update({
+      where: { id: student.id },
+      data: { classroomId: null },
+    });
+
+    res.json({ kicked: true, studentName: student.fullName });
+  } catch (err) {
+    console.error('Kick class member error:', err);
+    res.status(500).json({ error: 'Gagal mengeluarkan mahasiswa dari kelas.' });
+  }
+});
+
+router.patch('/classes/:id/toggle', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  try {
+    const existing = await prisma.classroom.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && existing.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengubah status kelas yang Anda buat.' });
       return;
     }
 
@@ -228,8 +405,19 @@ router.patch('/classes/:id/toggle', async (req, res) => {
 });
 
 router.delete('/classes/:id', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
   try {
-    await prisma.classroom.delete({ where: { id: req.params.id } });
+    const existing = await prisma.classroom.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && existing.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat menghapus kelas yang Anda buat.' });
+      return;
+    }
+
+    await prisma.classroom.delete({ where: { id: existing.id } });
     res.json({ deleted: true });
   } catch (err) {
     console.error('Delete class error:', err);
@@ -520,13 +708,28 @@ router.post('/quizzes', async (req, res) => {
     return;
   }
 
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  const targetClassroomId = parsed.data.classroomId || null;
+
   try {
+    if (!isAdmin) {
+      if (!targetClassroomId) {
+        res.status(400).json({ error: 'Dosen wajib memilih salah satu kelas yang Anda buat untuk kuis ini.' });
+        return;
+      }
+      const cls = await prisma.classroom.findUnique({ where: { id: targetClassroomId } });
+      if (!cls || cls.createdById !== req.user!.userId) {
+        res.status(403).json({ error: 'Dosen hanya dapat membuat kuis di kelas yang Anda buat sendiri.' });
+        return;
+      }
+    }
+
     const quiz = await prisma.practicumQuiz.create({
       data: {
         title: parsed.data.title.trim(),
         description: parsed.data.description.trim(),
         regionId: parsed.data.regionId || null,
-        classroomId: parsed.data.classroomId || null,
+        classroomId: targetClassroomId,
         createdById: req.user!.userId,
         durationMinutes: parsed.data.durationMinutes,
         isPublished: parsed.data.isPublished,
@@ -555,6 +758,7 @@ router.post('/quizzes', async (req, res) => {
 });
 
 router.get('/quizzes/:id', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
   try {
     const quiz = await prisma.practicumQuiz.findUnique({
       where: { id: req.params.id },
@@ -566,6 +770,10 @@ router.get('/quizzes/:id', async (req, res) => {
     });
     if (!quiz) {
       res.status(404).json({ error: 'Kuis tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && quiz.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat melihat kuis yang Anda buat sendiri.' });
       return;
     }
     res.json({ quiz });
@@ -582,11 +790,29 @@ router.put('/quizzes/:id', async (req, res) => {
     return;
   }
 
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  const targetClassroomId = parsed.data.classroomId || null;
+
   try {
     const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       res.status(404).json({ error: 'Kuis tidak ditemukan.' });
       return;
+    }
+    if (!isAdmin && existing.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengubah kuis yang Anda buat sendiri.' });
+      return;
+    }
+    if (!isAdmin) {
+      if (!targetClassroomId) {
+        res.status(400).json({ error: 'Dosen wajib memilih kelas yang Anda buat sendiri.' });
+        return;
+      }
+      const cls = await prisma.classroom.findUnique({ where: { id: targetClassroomId } });
+      if (!cls || cls.createdById !== req.user!.userId) {
+        res.status(403).json({ error: 'Dosen hanya dapat menempatkan kuis di kelas yang Anda buat sendiri.' });
+        return;
+      }
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -597,7 +823,7 @@ router.put('/quizzes/:id', async (req, res) => {
           title: parsed.data.title.trim(),
           description: parsed.data.description.trim(),
           regionId: parsed.data.regionId || null,
-          classroomId: parsed.data.classroomId || null,
+          classroomId: targetClassroomId,
           durationMinutes: parsed.data.durationMinutes,
           isPublished: parsed.data.isPublished,
           questions: {
@@ -626,10 +852,15 @@ router.put('/quizzes/:id', async (req, res) => {
 });
 
 router.patch('/quizzes/:id/publish', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
   try {
     const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       res.status(404).json({ error: 'Kuis tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && existing.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengubah publikasi kuis yang Anda buat.' });
       return;
     }
 
@@ -646,8 +877,19 @@ router.patch('/quizzes/:id/publish', async (req, res) => {
 });
 
 router.delete('/quizzes/:id', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
   try {
-    await prisma.practicumQuiz.delete({ where: { id: req.params.id } });
+    const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Kuis tidak ditemukan.' });
+      return;
+    }
+    if (!isAdmin && existing.createdById !== req.user!.userId) {
+      res.status(403).json({ error: 'Anda hanya dapat menghapus kuis yang Anda buat sendiri.' });
+      return;
+    }
+
+    await prisma.practicumQuiz.delete({ where: { id: existing.id } });
     res.json({ deleted: true });
   } catch (err) {
     console.error('Delete quiz error:', err);
@@ -664,19 +906,34 @@ const escapeCsvCell = (v: string | number | null | undefined) => {
 };
 
 router.get('/export/progress', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  const userId = req.user!.userId;
   try {
     const rawClassId = typeof req.query.classroomId === 'string' ? req.query.classroomId.trim() : '';
     const filterByClass = rawClassId && rawClassId !== 'ALL';
 
-    const [classroom, structuresCount, learners] = await Promise.all([
-      filterByClass
-        ? prisma.classroom.findUnique({ where: { id: rawClassId }, select: { code: true, name: true } })
-        : Promise.resolve(null),
+    const classroom = filterByClass
+      ? await prisma.classroom.findUnique({
+          where: { id: rawClassId },
+          select: { id: true, code: true, name: true, createdById: true },
+        })
+      : null;
+
+    if (filterByClass && !isAdmin && classroom && classroom.createdById !== userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengunduh data dari kelas yang Anda buat.' });
+      return;
+    }
+
+    const [structuresCount, learners] = await Promise.all([
       prisma.anatomicalStructure.count(),
       prisma.user.findMany({
         where: {
           role: UserRole.STUDENT,
-          ...(filterByClass ? { classroomId: rawClassId } : {}),
+          ...(filterByClass
+            ? { classroomId: rawClassId }
+            : isAdmin
+              ? {}
+              : { classroom: { createdById: userId } }),
         },
         orderBy: [{ classroom: { code: 'asc' } }, { fullName: 'asc' }],
         select: {
@@ -750,31 +1007,44 @@ router.get('/export/progress', async (req, res) => {
 });
 
 router.get('/export/grades', async (req, res) => {
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  const userId = req.user!.userId;
   try {
     const rawClassId = typeof req.query.classroomId === 'string' ? req.query.classroomId.trim() : '';
     const filterByClass = rawClassId && rawClassId !== 'ALL';
 
-    const [classroom, attempts] = await Promise.all([
-      filterByClass
-        ? prisma.classroom.findUnique({ where: { id: rawClassId }, select: { code: true } })
-        : Promise.resolve(null),
-      prisma.quizAttempt.findMany({
-        where: filterByClass ? { user: { classroomId: rawClassId } } : undefined,
-        orderBy: { completedAt: 'desc' },
-        include: {
-          user: {
-            select: {
-              fullName: true,
-              identifierNumber: true,
-              email: true,
-              role: true,
-              classroom: { select: { name: true, code: true } },
-            },
+    const classroom = filterByClass
+      ? await prisma.classroom.findUnique({
+          where: { id: rawClassId },
+          select: { id: true, code: true, createdById: true },
+        })
+      : null;
+
+    if (filterByClass && !isAdmin && classroom && classroom.createdById !== userId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengunduh nilai dari kelas yang Anda buat.' });
+      return;
+    }
+
+    const attempts = await prisma.quizAttempt.findMany({
+      where: filterByClass
+        ? { user: { classroomId: rawClassId }, ...(isAdmin ? {} : { quiz: { createdById: userId } }) }
+        : isAdmin
+          ? undefined
+          : { quiz: { createdById: userId } },
+      orderBy: { completedAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            fullName: true,
+            identifierNumber: true,
+            email: true,
+            role: true,
+            classroom: { select: { name: true, code: true } },
           },
-          quiz: { select: { title: true } },
         },
-      }),
-    ]);
+        quiz: { select: { title: true } },
+      },
+    });
 
     const header = [
       'NIM/ID',
