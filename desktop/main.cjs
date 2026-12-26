@@ -133,7 +133,9 @@ async function createWindow() {
   const { server, port } = await startEmbeddedServer();
   localServer = server;
 
-  Menu.setApplicationMenu(null);
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+  }
 
   mainWindow = new BrowserWindow({
     width: 1340,

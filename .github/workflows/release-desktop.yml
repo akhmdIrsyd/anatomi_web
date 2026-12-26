@@ -1,4 +1,4 @@
-name: Build & Release Desktop App (Windows)
+name: Build & Release Desktop App (Windows & macOS)
 
 on:
   push:
@@ -7,17 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v1.0.8)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.8'
 
 permissions:
   contents: write
 
 jobs:
-  release-windows:
+  build-windows:
     runs-on: windows-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,30 +38,87 @@ jobs:
           npm install --no-audit --no-fund
           npm run build:win
 
+      - name: Upload Windows Portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: desktop/release/Anatomica-3D-Desktop-Portable.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & Build Web Frontend
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install & Package Desktop macOS (.dmg arm64 & x64)
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:mac
+
+      - name: Upload macOS DMG artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: desktop/release/Anatomica-3D-Desktop-Mac-*.dmg
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
       - name: Determine Release Tag
         id: tag
-        shell: pwsh
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            echo "name=${{ github.event.inputs.tag }}" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "name=${{ github.ref_name }}" >> $env:GITHUB_OUTPUT
-          }
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "name=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Publish GitHub Release with Portable .exe
+      - name: Publish GitHub Release (Windows + macOS)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: Anatomica 3D Desktop ${{ steps.tag.outputs.name }}
           generate_release_notes: true
           body: |
-            ## Anatomica 3D — Aplikasi Desktop Windows (Offline & Online)
+            ## Anatomica 3D — Aplikasi Desktop Windows & macOS (Offline & Online)
 
-            Klik file **`Anatomica-3D-Desktop-Portable.exe`** di bawah untuk langsung menjalankan aplikasi tanpa perlu instalasi Node.js atau Docker.
+            Pilih file sesuai perangkat Anda — langsung jalan tanpa instalasi Node.js atau Docker:
+            - **Windows (64-bit)**: `Anatomica-3D-Desktop-Portable.exe`
+            - **macOS Apple Silicon (M1 / M2 / M3 / M4)**: `Anatomica-3D-Desktop-Mac-arm64.dmg`
+            - **macOS Intel**: `Anatomica-3D-Desktop-Mac-x64.dmg`
 
             ### Fitur Utama
-            - **100% Jalan Offline (Mode Guest)**: Atlas 3D 199 tulang CT (*BodyParts3D*), Kompleks Bahu 69 penanda TA2, Studio 3D, Praktikum 5 Mode & OSPE 3 stasiun, serta 8 Kasus Klinis berrujukan.
-            - **Mode Online & Auto-Sync**: Login akun **Mahasiswa**, **Dokter / Dosen**, dan **Admin**, kelola kelas aktif, reset password mahasiswa, dan sinkron nilai otomatis ke PostgreSQL.
-            - **Catatan Windows SmartScreen**: Jika Windows menampilkan peringatan pertama kali, klik **More info → Run anyway**.
+            - **100% Jalan Offline (Mode Guest & Kuis Latihan)**: Atlas 3D 199 tulang CT (*BodyParts3D*), 6 Kompleks Sendi 3D lengkap, Studio 3D, Praktikum 5 Mode & OSPE 3 stasiun, serta 8 Kasus Klinis.
+            - **Mode Online & Kuis Kelas**: Login akun **Mahasiswa**, **Dokter / Dosen**, dan **Admin**, kelola kelas aktif, kuis online per kelas, reset password mahasiswa, dan unduh Progres & Nilai per kelas (CSV).
+
+            ### Catatan Keamanan Pertama Kali
+            - **Windows SmartScreen**: Klik **More info → Run anyway**.
+            - **macOS Gatekeeper**: Setelah drag ke *Applications*, klik kanan aplikasi → pilih **Open** (atau *System Settings → Privacy & Security → Open Anyway*). Jika macOS menampilkan pesan *"damaged"* karena aplikasi belum ditandatangani Apple Developer berbayar, jalankan sekali di Terminal:
+              ```bash
+              xattr -cr "/Applications/Anatomica 3D.app"
+              ```
           files: |
-            desktop/release/Anatomica-3D-Desktop-Portable.exe
+            artifacts/Anatomica-3D-Desktop-Portable.exe
+            artifacts/Anatomica-3D-Desktop-Mac-arm64.dmg
+            artifacts/Anatomica-3D-Desktop-Mac-x64.dmg

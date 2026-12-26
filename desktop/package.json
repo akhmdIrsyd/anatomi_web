@@ -1,13 +1,14 @@
 {
   "name": "anatomica-3d-desktop",
   "version": "1.0.0",
-  "description": "Anatomica 3D Desktop App (Offline & Online Hybrid) — Atlas Osteologi 3D, Kompleks Bahu 69 Penanda, Studio 3D & Praktikum OSPE",
+  "description": "Anatomica 3D Desktop App (Offline & Online Hybrid) — Atlas Osteologi 3D, 6 Kompleks Sendi, Studio 3D & Praktikum OSPE",
   "main": "main.cjs",
   "author": "Anatomica 3D",
   "scripts": {
     "prepare:web": "node scripts/copy-web.cjs",
     "start": "npm run prepare:web && electron .",
-    "build:win": "npm run prepare:web && electron-builder --win portable dir"
+    "build:win": "npm run prepare:web && electron-builder --win portable dir",
+    "build:mac": "npm run prepare:web && electron-builder --mac dmg --arm64 --x64"
   },
   "build": {
     "appId": "id.ac.anatomica3d.desktop",
@@ -38,6 +39,22 @@
         }
       ],
       "artifactName": "Anatomica-3D-Desktop-Portable.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.education",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        }
+      ],
+      "artifactName": "Anatomica-3D-Desktop-Mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "sign": false
     }
   },
   "devDependencies": {
