@@ -25,6 +25,64 @@ import {
   RenderMode,
 } from '../../types/anatomy';
 import { SkeletonBoundsMap, SkeletonScene } from './SkeletonScene';
+import { ShoulderLandmark } from '../../data/epitomeCatalog';
+
+function getDirectionFromYawPitch(yawDeg: number, pitchDeg: number): [number, number, number] {
+  const yaw = (yawDeg * Math.PI) / 180;
+  const pitch = (pitchDeg * Math.PI) / 180;
+  return [
+    Math.sin(yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    Math.cos(yaw) * Math.cos(pitch),
+  ];
+}
+
+function getShoulderLandmarkWorldPos(
+  lm: ShoulderLandmark,
+  bounds: SkeletonBoundsMap | null,
+  mode: 'skeleton' | 'shoulder',
+  onlyMeshKey: string | null,
+  explodedFactor: number
+): [number, number, number] | null {
+  if (!bounds?.nodes) return null;
+  const nodeName =
+    lm.bone === 'S' ? 'right-scapula' : lm.bone === 'C' ? 'right-clavicle' : 'right-humerus';
+  const nb = bounds.nodes[nodeName];
+  if (!nb) return null;
+
+  const [u, v, w] = lm.normPos;
+  let x = nb.min[0] + u * (nb.max[0] - nb.min[0]);
+  let y = nb.min[1] + v * (nb.max[1] - nb.min[1]);
+  let z = nb.min[2] + w * (nb.max[2] - nb.min[2]);
+
+  if (mode === 'shoulder') {
+    x -= bounds.shoulder.center[0];
+    y -= bounds.shoulder.center[1];
+    z -= bounds.shoulder.center[2];
+    if (explodedFactor > 0) {
+      const s = explodedFactor * 0.26;
+      if (lm.bone === 'C') {
+        x += 0.05 * s;
+        y += 0.9 * s;
+        z += 0.45 * s;
+      } else if (lm.bone === 'S') {
+        x += 0.45 * s;
+        y -= 0.15 * s;
+        z -= 0.8 * s;
+      } else if (lm.bone === 'H') {
+        x -= 1.05 * s;
+        y -= 0.45 * s;
+        z += 0.1 * s;
+      }
+    }
+  } else if (onlyMeshKey) {
+    x -= nb.center[0];
+    y -= nb.center[1];
+    z -= nb.center[2];
+  }
+
+  return [x, y, z];
+}
 
 function getDirectionForPreset(preset: CameraPreset): [number, number, number] {
   switch (preset) {
@@ -205,6 +263,9 @@ export interface AnatomyViewportProps {
   activeRegionSlug?: string | null;
   activeStructure?: AnatomicalStructure | null;
   activeBoneNodes?: string[];
+  shoulderPins?: ShoulderLandmark[];
+  activeShoulderLandmark?: ShoulderLandmark | null;
+  onSelectShoulderLandmark?: (lm: ShoulderLandmark) => void;
   activeLandmarkId?: string | null;
   hoveredLandmarkId?: string | null;
   hoveredRegionSlug?: string | null;
@@ -237,6 +298,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   activeRegionSlug,
   activeStructure,
   activeBoneNodes = [],
+  shoulderPins = [],
+  activeShoulderLandmark = null,
+  onSelectShoulderLandmark,
   activeLandmarkId,
   hoveredLandmarkId: externalHoveredLandmarkId,
   hoveredRegionSlug,
@@ -260,7 +324,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
   const [bounds, setBounds] = useState<SkeletonBoundsMap | null>(null);
   const [preset, setPreset] = useState<CameraPreset>('anterior');
+  const [manualPresetOverride, setManualPresetOverride] = useState(false);
   const [showLabels, setShowLabels] = useState(showLabelsDefault);
+
+  // Whenever user picks a new shoulder landmark, release manual preset override so camera flies to the landmark's optimal angle!
+  useEffect(() => {
+    if (activeShoulderLandmark) {
+      setManualPresetOverride(false);
+    }
+  }, [activeShoulderLandmark?.uid]);
   const [autoRotate, setAutoRotate] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
   const [surroundingOpacity, setSurroundingOpacity] = useState(0.25);
@@ -294,7 +366,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   }, []);
 
   const { desiredPosition, desiredTarget } = useMemo(() => {
-    const [dx, dy, dz] = customDirectionOverride || getDirectionForPreset(preset);
+    const landmarkDir =
+      activeShoulderLandmark && !manualPresetOverride
+        ? getDirectionFromYawPitch(activeShoulderLandmark.yaw, activeShoulderLandmark.pitch)
+        : null;
+    const [dx, dy, dz] =
+      customDirectionOverride || landmarkDir || getDirectionForPreset(preset);
     const dirVec = new THREE.Vector3(dx, dy, dz).normalize();
 
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
@@ -310,6 +387,34 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           number,
         ],
       };
+    }
+
+    if (activeShoulderLandmark && (mode === 'shoulder' || Boolean(onlyMeshKey))) {
+      const lmPos = getShoulderLandmarkWorldPos(
+        activeShoulderLandmark,
+        bounds,
+        mode,
+        onlyMeshKey,
+        explodedFactor
+      );
+      if (lmPos) {
+        const baseRadius =
+          mode === 'shoulder'
+            ? bounds.shoulder.radius
+            : (onlyMeshKey && bounds.structures[onlyMeshKey]?.radius) || 0.35;
+        const dist = Math.max(0.85, baseRadius * (isDesktop ? 2.45 : 2.85));
+        const tX = lmPos[0] * 0.55 + (isDesktop && panelOpen ? 0.14 : 0);
+        const tY = lmPos[1] * 0.55 + (!isDesktop && mobileSheetExpanded ? -0.18 : 0);
+        const tZ = lmPos[2] * 0.55;
+        return {
+          desiredTarget: [tX, tY, tZ] as [number, number, number],
+          desiredPosition: [
+            tX + dirVec.x * dist,
+            tY + dirVec.y * dist,
+            tZ + dirVec.z * dist,
+          ] as [number, number, number],
+        };
+      }
     }
 
     if (mode === 'shoulder') {
@@ -434,6 +539,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     bounds,
     mode,
     onlyMeshKey,
+    explodedFactor,
+    activeShoulderLandmark,
+    manualPresetOverride,
     customDirectionOverride,
     preset,
     effectiveMeshKey,
@@ -606,7 +714,10 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => setPreset(item.id)}
+              onClick={() => {
+                setManualPresetOverride(true);
+                setPreset(item.id);
+              }}
               className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
                 preset === item.id
                   ? 'bg-cyanGlow-400/20 text-cyanGlow-400'
@@ -769,6 +880,92 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             onHoverMesh={handleHoverMesh}
             onBoundsReady={handleBoundsReady}
           />
+
+          {/* 3D Golden Beacon & Interactive Numbered Pins for 69 Shoulder TA2 Landmarks */}
+          {bounds &&
+            activeShoulderLandmark &&
+            (() => {
+              const pos = getShoulderLandmarkWorldPos(
+                activeShoulderLandmark,
+                bounds,
+                mode,
+                onlyMeshKey,
+                explodedFactor
+              );
+              if (!pos) return null;
+              return (
+                <group position={pos}>
+                  <mesh renderOrder={5}>
+                    <sphereGeometry args={[0.014, 18, 18]} />
+                    <meshStandardMaterial
+                      color="#fde68a"
+                      emissive="#f59e0b"
+                      emissiveIntensity={1.6}
+                      roughness={0.2}
+                      depthTest={false}
+                    />
+                  </mesh>
+                  <mesh renderOrder={4}>
+                    <sphereGeometry args={[0.026, 18, 18]} />
+                    <meshBasicMaterial
+                      color="#fbbf24"
+                      transparent
+                      opacity={0.35}
+                      depthTest={false}
+                    />
+                  </mesh>
+                </group>
+              );
+            })()}
+
+          {bounds &&
+            showLabels &&
+            shoulderPins.length > 0 &&
+            shoulderPins.map((lm, idx) => {
+              const pos = getShoulderLandmarkWorldPos(
+                lm,
+                bounds,
+                mode,
+                onlyMeshKey,
+                explodedFactor
+              );
+              if (!pos) return null;
+              const isAct = activeShoulderLandmark?.uid === lm.uid;
+              return (
+                <Html
+                  key={lm.uid}
+                  position={pos}
+                  center
+                  zIndexRange={isAct ? [40, 30] : [15, 5]}
+                >
+                  <div className="relative flex items-center">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectShoulderLandmark?.(lm);
+                      }}
+                      title={`${lm.name} (${lm.alias})`}
+                      className={`flex items-center justify-center rounded-full border font-bold shadow-md transition ${
+                        isAct
+                          ? 'h-6 w-6 scale-110 border-amber-200 bg-amber-400 text-[11px] text-botanical-950 shadow-[0_0_16px_rgba(251,191,36,0.95)]'
+                          : 'h-4 w-4 border-cyanGlow-400/80 bg-botanical-950/90 text-[9px] text-cyanGlow-300 hover:scale-125 hover:border-amber-300 hover:bg-amber-400 hover:text-botanical-950'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                    {isAct && (
+                      <div className="pointer-events-none absolute left-7 flex items-center">
+                        <span className="h-[1.5px] w-5 bg-amber-300/90" />
+                        <span className="whitespace-nowrap rounded-lg border border-amber-300/60 bg-botanical-950/95 px-2.5 py-1 text-[11px] font-semibold text-amber-100 shadow-xl backdrop-blur-md">
+                          {lm.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </Html>
+              );
+            })}
 
           {/* 3D Region Callouts (hidden when an individual bone is focused for smoother 3D movement) */}
           {bounds &&

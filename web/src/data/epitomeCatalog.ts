@@ -34,6 +34,9 @@ export interface ShoulderLandmark {
   alias: string;
   note: string;
   synonyms: string[];
+  normPos: [number, number, number]; // normalized [0..1] inside bone's 3D Box3
+  yaw: number; // degrees
+  pitch: number; // degrees
 }
 
 export interface HumerusFacet {
@@ -43,6 +46,9 @@ export interface HumerusFacet {
   alias: string;
   caption: string;
   note: string;
+  normPos: [number, number, number];
+  yaw: number;
+  pitch: number;
 }
 
 export interface EpitomeClinicalCase {
@@ -2716,7 +2722,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Fossa subscapularis",
     "alias": "Lekuk subskapula",
     "note": "Cekungan lebar pada sisi kostal menghadap iga. Di sinilah origo m. subscapularis. Insersinya berada pada tuberculum minus humeri.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.615,
+      0.582,
+      0.248
+    ],
+    "yaw": 30,
+    "pitch": 0
   },
   {
     "globalIndex": 1,
@@ -2728,7 +2741,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Fossa supraspinata",
     "alias": "Lekuk di atas spina",
     "note": "Cekungan posterior di atas spina scapulae ini menjadi tempat origo m. supraspinatus. Tendonnya melintas di bawah acromion menuju humerus.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.782,
+      0.824,
+      0.323
+    ],
+    "yaw": 215,
+    "pitch": 45
   },
   {
     "globalIndex": 2,
@@ -2740,7 +2760,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Fossa infraspinata",
     "alias": "Lekuk di bawah spina",
     "note": "Cekungan posterior yang luas di bawah spina scapulae. Sebagian besar permukaan ini menjadi tempat origo m. infraspinatus.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.617,
+      0.508,
+      0.18
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 3,
@@ -2752,7 +2779,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Margo medialis scapulae",
     "alias": "Tepi medial",
     "note": "Tepi panjang yang menghadap kolumna vertebralis. Bandingkan perlekatan otot di sisi posterior dengan insersi m. serratus anterior pada sisi kostal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.98,
+      0.483,
+      0.054
+    ],
+    "yaw": 30,
+    "pitch": 0
   },
   {
     "globalIndex": 4,
@@ -2764,7 +2798,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Angulus superior scapulae",
     "alias": "Sudut atas",
     "note": "Pertemuan margo superior dan margo medialis. M. levator scapulae melekat pada tepi medial di dekat sudut ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.937,
+      0.953,
+      0.297
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 5,
@@ -2776,7 +2817,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Margo superior scapulae",
     "alias": "Tepi atas",
     "note": "Telusuri dari angulus superior ke arah pangkal processus coracoideus. Incisura scapulae berada dekat ujung lateral tepi ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.721,
+      0.875,
+      0.467
+    ],
+    "yaw": 215,
+    "pitch": 45
   },
   {
     "globalIndex": 6,
@@ -2790,7 +2838,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "note": "Takik pada tepi atas di sisi medial pangkal processus coracoideus. N. suprascapularis melewati takik ini di bawah ligamentum transversum scapulae superius.",
     "synonyms": [
       "Incisura suprascapularis"
-    ]
+    ],
+    "normPos": [
+      0.49,
+      0.81,
+      0.55
+    ],
+    "yaw": 74,
+    "pitch": 5
   },
   {
     "globalIndex": 7,
@@ -2802,7 +2857,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Margo lateralis scapulae",
     "alias": "Tepi lateral",
     "note": "Tepi yang lebih tebal ini membentang dari daerah infraglenoid menuju angulus inferior di sisi aksila.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.329,
+      0.399,
+      0.337
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 8,
@@ -2814,7 +2876,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Angulus inferior scapulae",
     "alias": "Sudut bawah",
     "note": "Pertemuan tepi medial dan lateral di ujung bawah bilah. Perhatikan insersi bagian bawah m. serratus anterior pada sisi kostal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.645,
+      0.02,
+      0.02
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 9,
@@ -2826,7 +2895,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Spina scapulae",
     "alias": "Spina skapula",
     "note": "Rigi tulang di sisi posterior ini memisahkan fossa supraspinata dari fossa infraspinata. Ujung lateralnya berlanjut menjadi acromion.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.439,
+      0.858,
+      0.191
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 10,
@@ -2838,7 +2914,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Tuberculum deltoideum",
     "alias": "Tuberkel deltoid pada spina",
     "note": "Cari tonjolan pada bibir bawah rigi spina, di sebelah lateral akarnya. Bagian posterior m. deltoideus berorigo di sepanjang bibir bawah ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.668,
+      0.77,
+      0.075
+    ],
+    "yaw": 215,
+    "pitch": 45
   },
   {
     "globalIndex": 11,
@@ -2850,7 +2933,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Incisura spinoglenoidea",
     "alias": "Takik spinoglenoid",
     "note": "Lekukan di antara tepi lateral spina dan leher glenoid. N. suprascapularis melintas di sini menuju fossa infraspinata.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.246,
+      0.818,
+      0.436
+    ],
+    "yaw": -117,
+    "pitch": 8
   },
   {
     "globalIndex": 12,
@@ -2862,7 +2952,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Acromion",
     "alias": "Akromion",
     "note": "Kelanjutan lateral spina scapulae ini membentuk atap di atas sendi bahu. Sisi medialnya bersendi dengan clavicula.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.044,
+      0.98,
+      0.496
+    ],
+    "yaw": 215,
+    "pitch": 45
   },
   {
     "globalIndex": 13,
@@ -2874,7 +2971,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Facies articularis clavicularis",
     "alias": "Faset klavikula pada akromion",
     "note": "Bidang sendi kecil pada tepi medial acromion bertemu dengan ujung lateral clavicula pada sendi akromioklavikular.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.183,
+      0.98,
+      0.659
+    ],
+    "yaw": 74,
+    "pitch": 5
   },
   {
     "globalIndex": 14,
@@ -2886,7 +2990,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Angulus acromii",
     "alias": "Sudut akromion",
     "note": "Perubahan arah yang tegas di bagian posterolateral acromion, pada peralihan dari rigi spina ke tepi lateral acromion.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.02,
+      0.921,
+      0.362
+    ],
+    "yaw": 215,
+    "pitch": 45
   },
   {
     "globalIndex": 15,
@@ -2898,7 +3009,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Processus coracoideus",
     "alias": "Prosesus korakoid",
     "note": "Tonjolan mirip paruh yang mengarah ke anterior. M. pectoralis minor berinsersi di sini. Caput breve m. bicipitis brachii dan m. coracobrachialis berorigo pada ujungnya.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.303,
+      0.884,
+      0.98
+    ],
+    "yaw": 30,
+    "pitch": 0
   },
   {
     "globalIndex": 16,
@@ -2910,7 +3028,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Angulus lateralis scapulae",
     "alias": "Sudut lateral",
     "note": "Bagian lateral yang menebal dan menopang fossa glenoidea. Amati keseluruhan sudut dari arah anterior sebelum beralih ke permukaan sendinya.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.281,
+      0.731,
+      0.725
+    ],
+    "yaw": 30,
+    "pitch": 0
   },
   {
     "globalIndex": 17,
@@ -2926,7 +3051,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
       "Cavitas glenoidalis",
       "Cavitas glenoidalis scapulae",
       "Fossa glenoidea scapulae"
-    ]
+    ],
+    "normPos": [
+      0.203,
+      0.763,
+      0.645
+    ],
+    "yaw": -65,
+    "pitch": 0
   },
   {
     "globalIndex": 18,
@@ -2938,7 +3070,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Tuberculum supraglenoideum",
     "alias": "Tuberkel di atas glenoid",
     "note": "Tonjolan di tepi atas glenoid dekat pangkal processus coracoideus. Caput longum m. bicipitis brachii berorigo di sini dan pada labrum superior.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.243,
+      0.893,
+      0.671
+    ],
+    "yaw": -65,
+    "pitch": 0
   },
   {
     "globalIndex": 19,
@@ -2950,7 +3089,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Tuberculum infraglenoideum",
     "alias": "Tuberkel di bawah glenoid",
     "note": "Tonjolan kasar pada tepi lateral tepat di bawah glenoid. Di sini terdapat origo caput longum m. tricipitis brachii.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.132,
+      0.641,
+      0.577
+    ],
+    "yaw": -85,
+    "pitch": 0
   },
   {
     "globalIndex": 20,
@@ -2962,7 +3108,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Collum scapulae",
     "alias": "Leher skapula",
     "note": "Bagian yang menyempit di sebelah medial tepi glenoid. Telusuri peralihannya dari daerah sendi ke badan scapula.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.22,
+      0.766,
+      0.522
+    ],
+    "yaw": -117,
+    "pitch": 8
   },
   {
     "globalIndex": 21,
@@ -2974,7 +3127,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Musculus trapezius",
     "alias": "Insersi pada spina dan akromion",
     "note": "Serabut otot ini berinsersi pada bibir atas rigi spina dan tepi medial acromion. Bagian insersi pada clavicula berada di luar model ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.317,
+      0.907,
+      0.243
+    ],
+    "yaw": 215,
+    "pitch": 45
   },
   {
     "globalIndex": 22,
@@ -2986,7 +3146,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Musculus levator scapulae",
     "alias": "Insersi dekat sudut atas",
     "note": "Ikuti tepi medial dari angulus superior ke arah akar spina. Perlekatan ini berada di atas insersi m. rhomboideus minor.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.98,
+      0.863,
+      0.182
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 23,
@@ -2998,7 +3165,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Musculus rhomboideus minor",
     "alias": "Insersi setinggi akar spina",
     "note": "Perlekatan pendek pada tepi medial setinggi akar spina. Letaknya di antara insersi m. levator scapulae dan m. rhomboideus major.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.975,
+      0.705,
+      0.049
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 24,
@@ -3010,7 +3184,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Musculus rhomboideus major",
     "alias": "Insersi di bawah akar spina",
     "note": "Pada sisi posterior, ikuti tepi medial dari bawah akar spina ke arah angulus inferior. Bandingkan dengan m. serratus anterior di sisi kostal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.923,
+      0.418,
+      0.02
+    ],
+    "yaw": 210,
+    "pitch": 0
   },
   {
     "globalIndex": 25,
@@ -3022,7 +3203,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Musculus serratus anterior",
     "alias": "Insersi pada sisi kostal",
     "note": "Insersi mengikuti sisi kostal tepi medial dari daerah angulus superior hingga angulus inferior. Serabut bawah melekat luas dekat sudut bawah.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.764,
+      0.083,
+      0.02
+    ],
+    "yaw": 30,
+    "pitch": 0
   },
   {
     "globalIndex": 26,
@@ -3034,7 +3222,14 @@ export const EPITOME_SCAPULA_27: ShoulderLandmark[] = [
     "name": "Musculus pectoralis minor",
     "alias": "Insersi pada prosesus korakoid",
     "note": "Serabut dari iga menuju tepi medial dan permukaan superior processus coracoideus. Bedakan dari origo bersama dua otot di ujung prosesus ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.343,
+      0.927,
+      0.906
+    ],
+    "yaw": 40,
+    "pitch": 28
   }
 ];
 
@@ -3049,7 +3244,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Extremitas sternalis",
     "alias": "Ujung sternal",
     "note": "Ujung medial lebih tebal daripada ujung akromial. Di sisi ini clavicula berhubungan dengan manubrium sterni melalui sendi sternoklavikular.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.946,
+      0.223,
+      0.96
+    ],
+    "yaw": 0,
+    "pitch": 0
   },
   {
     "globalIndex": 28,
@@ -3061,7 +3263,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Facies articularis sternalis",
     "alias": "Bidang sendi sternal",
     "note": "Bidang pada ujung medial menghadap incisura clavicularis pada manubrium sterni. Sendi sternoklavikular memiliki diskus artikular.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.98,
+      0.231,
+      0.61
+    ],
+    "yaw": 75,
+    "pitch": -8
   },
   {
     "globalIndex": 29,
@@ -3075,7 +3284,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "note": "Daerah kasar di sisi inferior dekat ujung sternal merupakan tempat perlekatan ligamen yang menghubungkan clavicula dengan iga pertama dan kartilagonya.",
     "synonyms": [
       "Tuberositas costalis"
-    ]
+    ],
+    "normPos": [
+      0.872,
+      0.02,
+      0.759
+    ],
+    "yaw": 0,
+    "pitch": -80
   },
   {
     "globalIndex": 30,
@@ -3087,7 +3303,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Corpus claviculae",
     "alias": "Batang klavikula",
     "note": "Dilihat dari superior, dua pertiga medial batang cembung ke anterior. Sepertiga lateral cekung ke anterior. Lengkungan ganda ini membentuk huruf S.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.561,
+      0.98,
+      0.769
+    ],
+    "yaw": 0,
+    "pitch": 80
   },
   {
     "globalIndex": 31,
@@ -3099,7 +3322,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Sulcus musculi subclavii",
     "alias": "Alur subklavius",
     "note": "Alur pada sisi inferior bagian tengah batang. Telusuri alur ini di antara jejak ligamen kostoklavikular dan daerah perlekatan ligamen korakoklavikular.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.459,
+      0.597,
+      0.506
+    ],
+    "yaw": 0,
+    "pitch": -80
   },
   {
     "globalIndex": 32,
@@ -3111,7 +3341,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Extremitas acromialis",
     "alias": "Ujung akromial",
     "note": "Ujung lateral pipih dari atas ke bawah. Bandingkan dengan ujung sternal yang tebal. Acromion scapulae berada di sisi lateral ujung ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.041,
+      0.863,
+      0.39
+    ],
+    "yaw": 0,
+    "pitch": 65
   },
   {
     "globalIndex": 33,
@@ -3123,7 +3360,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Facies articularis acromialis",
     "alias": "Bidang sendi akromial",
     "note": "Faset kecil di ujung lateral clavicula berhadapan dengan facies articularis clavicularis pada acromion. Keduanya membentuk sendi akromioklavikular.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.02,
+      0.286,
+      0.398
+    ],
+    "yaw": -77,
+    "pitch": -15
   },
   {
     "globalIndex": 34,
@@ -3137,7 +3381,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "note": "Pada sisi inferior dekat ujung akromial terdapat satu kompleks perlekatan. Sorotan mencakup tuberculum conoideum dan linea trapezoidea.",
     "synonyms": [
       "Tuberositas coracoidea"
-    ]
+    ],
+    "normPos": [
+      0.167,
+      0.263,
+      0.18
+    ],
+    "yaw": 0,
+    "pitch": -80
   },
   {
     "globalIndex": 35,
@@ -3149,7 +3400,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Tuberculum conoideum",
     "alias": "Tuberkel konoid",
     "note": "Tonjolan posteroinferior di dekat peralihan ke sepertiga lateral. Ligamentum conoideum melekat di sini dan berlanjut ke pangkal processus coracoideus.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.227,
+      0.126,
+      0.095
+    ],
+    "yaw": 0,
+    "pitch": -80
   },
   {
     "globalIndex": 36,
@@ -3161,7 +3419,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Linea trapezoidea",
     "alias": "Garis trapesoid",
     "note": "Rigi kasar ini mengarah ke lateral dan anterior dari tuberkel konoid. Di sini melekat komponen trapesoid ligamen korakoklavikular.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.106,
+      0.269,
+      0.295
+    ],
+    "yaw": 0,
+    "pitch": -80
   },
   {
     "globalIndex": 37,
@@ -3173,7 +3438,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Musculus sternocleidomastoideus",
     "alias": "Origo kepala klavikular",
     "note": "Caput claviculare berasal dari sisi superior sepertiga medial clavicula. Bandingkan dengan caput sternale yang berasal dari manubrium sterni.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.856,
+      0.667,
+      0.864
+    ],
+    "yaw": 0,
+    "pitch": 80
   },
   {
     "globalIndex": 38,
@@ -3185,7 +3457,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Musculus pectoralis major",
     "alias": "Origo bagian klavikular",
     "note": "Pars clavicularis berorigo pada permukaan anterior separuh medial clavicula. Serabutnya menuju humerus.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.748,
+      0.478,
+      0.98
+    ],
+    "yaw": 0,
+    "pitch": 0
   },
   {
     "globalIndex": 39,
@@ -3197,7 +3476,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Musculus subclavius",
     "alias": "Insersi di alur subklavius",
     "note": "Otot dari pertemuan iga pertama dan kartilagonya berinsersi pada alur di permukaan inferior sepertiga tengah clavicula.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.537,
+      0.524,
+      0.606
+    ],
+    "yaw": 0,
+    "pitch": -80
   },
   {
     "globalIndex": 40,
@@ -3209,7 +3495,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Musculus deltoideus",
     "alias": "Origo bagian klavikular",
     "note": "Serabut anterior berorigo di tepi anterior sepertiga lateral clavicula. Bagian lainnya berorigo di acromion dan spina scapulae.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.151,
+      0.543,
+      0.486
+    ],
+    "yaw": 0,
+    "pitch": 12
   },
   {
     "globalIndex": 41,
@@ -3221,7 +3514,14 @@ export const EPITOME_CLAVICLE_15: ShoulderLandmark[] = [
     "name": "Musculus trapezius",
     "alias": "Insersi pada tepi posterior",
     "note": "Serabut atas berinsersi pada tepi posterior sepertiga lateral clavicula. Insersi lain berada pada acromion dan spina scapulae.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.125,
+      0.587,
+      0.02
+    ],
+    "yaw": 180,
+    "pitch": 12
   }
 ];
 
@@ -3236,7 +3536,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Caput humeri",
     "alias": "Kepala humerus",
     "note": "Permukaan sendi yang cembung menghadap medial, superior, dan sedikit posterior. Permukaan ini bersendi dengan fossa glenoidea scapulae (cavitas glenoidalis).",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.968,
+      0.98,
+      0.298
+    ],
+    "yaw": 52,
+    "pitch": 14
   },
   {
     "globalIndex": 43,
@@ -3248,7 +3555,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Collum anatomicum humeri",
     "alias": "Leher anatomis",
     "note": "Alur dangkal di tepi permukaan sendi kepala. Ikuti batasnya sebelum beralih ke kedua tuberkel.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.771,
+      0.98,
+      0.812
+    ],
+    "yaw": 26,
+    "pitch": 8
   },
   {
     "globalIndex": 44,
@@ -3260,7 +3574,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Collum chirurgicum humeri",
     "alias": "Leher bedah",
     "note": "Daerah peralihan di bawah kedua tuberkel menuju batang. N. axillaris dan a. circumflexa humeri posterior berhubungan erat dengan bagian ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.682,
+      0.864,
+      0.611
+    ],
+    "yaw": 28,
+    "pitch": 0
   },
   {
     "globalIndex": 45,
@@ -3272,7 +3593,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Tuberculum majus",
     "alias": "Tuberkel besar",
     "note": "Tiga faset berurutan dari depan ke belakang. Pilih faset untuk melihat tempat insersi utama. Serat tendon dapat saling bertumpang tindih.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.192,
+      0.98,
+      0.156
+    ],
+    "yaw": -104,
+    "pitch": 29
   },
   {
     "globalIndex": 46,
@@ -3284,7 +3612,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Tuberculum minus",
     "alias": "Tuberkel kecil",
     "note": "M. subscapularis berinsersi pada tonjolan anterior di sisi medial sulcus intertubercularis.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.59,
+      0.958,
+      0.98
+    ],
+    "yaw": 15,
+    "pitch": 9
   },
   {
     "globalIndex": 47,
@@ -3296,7 +3631,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Sulcus intertubercularis",
     "alias": "Alur antartuberkel",
     "note": "Tendon caput longum m. bicipitis brachii melintas di alur ini. M. latissimus dorsi berinsersi pada dasar alur lebih ke distal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.423,
+      0.941,
+      0.811
+    ],
+    "yaw": -3,
+    "pitch": 6
   },
   {
     "globalIndex": 48,
@@ -3308,7 +3650,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Crista tuberculi majoris",
     "alias": "Bibir lateral alur",
     "note": "Bibir lateral sulcus intertubercularis berlanjut dari tuberculum majus. Ikuti relief insersi m. pectoralis major ke distal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.39,
+      0.805,
+      0.76
+    ],
+    "yaw": -12,
+    "pitch": 3
   },
   {
     "globalIndex": 49,
@@ -3320,7 +3669,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Crista tuberculi minoris",
     "alias": "Bibir medial alur",
     "note": "Bibir medial sulcus intertubercularis berlanjut dari tuberculum minus. M. teres major berinsersi di sepanjang bibir ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.554,
+      0.819,
+      0.755
+    ],
+    "yaw": 14,
+    "pitch": 3
   },
   {
     "globalIndex": 50,
@@ -3332,7 +3688,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Corpus humeri",
     "alias": "Batang humerus",
     "note": "Batang menghubungkan kedua ujung tulang. Penampangnya berubah dari relatif bulat di proksimal menjadi lebih segitiga ke distal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.594,
+      0.641,
+      0.584
+    ],
+    "yaw": 18,
+    "pitch": 0
   },
   {
     "globalIndex": 51,
@@ -3344,7 +3707,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Margo anterior humeri",
     "alias": "Tepi anterior",
     "note": "Tepi ini berlanjut dari crista tuberculi majoris dan memisahkan permukaan anteromedial dari anterolateral.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.542,
+      0.335,
+      0.499
+    ],
+    "yaw": 1,
+    "pitch": 0
   },
   {
     "globalIndex": 52,
@@ -3356,7 +3726,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Facies anterolateralis humeri",
     "alias": "Permukaan anterolateral",
     "note": "Bidang antara tepi anterior dan lateral. Sebagian m. brachialis berasal dari bidang ini, di sebelah distal tuberositas deltoidea.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.429,
+      0.362,
+      0.372
+    ],
+    "yaw": -45,
+    "pitch": 0
   },
   {
     "globalIndex": 53,
@@ -3368,7 +3745,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Tuberositas deltoidea",
     "alias": "Tuberositas deltoid",
     "note": "Insersi m. deltoideus membentuk relief kasar menyerupai V di sisi lateral. Pada model ini, bagian posterior lebih lebar dan kedua lengan menyatu ke distal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.356,
+      0.544,
+      0.328
+    ],
+    "yaw": -74,
+    "pitch": 0
   },
   {
     "globalIndex": 54,
@@ -3380,7 +3764,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Facies posterior humeri",
     "alias": "Permukaan posterior",
     "note": "Permukaan belakang batang dilintasi alur saraf radial. Caput laterale dan caput mediale m. tricipitis brachii berasal dari dua sisi alur ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.506,
+      0.331,
+      0.02
+    ],
+    "yaw": 180,
+    "pitch": 0
   },
   {
     "globalIndex": 55,
@@ -3392,7 +3783,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Sulcus nervi radialis",
     "alias": "Alur saraf radial",
     "note": "N. radialis dan a. profunda brachii melintas dari medial ke lateral sambil turun di sisi posterior. Alurnya bisa sangat samar. Pilih Sorot area untuk menelusuri lintasan.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.501,
+      0.516,
+      0.058
+    ],
+    "yaw": 205,
+    "pitch": 0
   },
   {
     "globalIndex": 56,
@@ -3404,7 +3802,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Facies anteromedialis humeri",
     "alias": "Permukaan anteromedial",
     "note": "Bidang di antara margo anterior dan margo medialis. Bandingkan dengan permukaan anterolateral sambil memutar batang humerus.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.647,
+      0.404,
+      0.421
+    ],
+    "yaw": 42,
+    "pitch": 0
   },
   {
     "globalIndex": 57,
@@ -3416,7 +3821,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Margo lateralis humeri",
     "alias": "Tepi lateral",
     "note": "Tepi ini memisahkan permukaan anterolateral dari permukaan posterior. Ke distal, ikuti tepi ini hingga crista supracondylaris lateralis.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.362,
+      0.335,
+      0.141
+    ],
+    "yaw": -96,
+    "pitch": 0
   },
   {
     "globalIndex": 58,
@@ -3428,7 +3840,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Margo medialis humeri",
     "alias": "Tepi medial",
     "note": "Tepi ini memisahkan permukaan anteromedial dari permukaan posterior dan berlanjut ke crista supracondylaris medialis.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.729,
+      0.307,
+      0.15
+    ],
+    "yaw": 96,
+    "pitch": 0
   },
   {
     "globalIndex": 59,
@@ -3440,7 +3859,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Crista supracondylaris lateralis",
     "alias": "Krista suprakondilar lateral",
     "note": "Ikuti tepi lateral menuju epicondylus lateralis. M. brachioradialis dan m. extensor carpi radialis longus berasal di sepanjang krista ini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.134,
+      0.115,
+      0.396
+    ],
+    "yaw": -57,
+    "pitch": 0
   },
   {
     "globalIndex": 60,
@@ -3452,7 +3878,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Crista supracondylaris medialis",
     "alias": "Krista suprakondilar medial",
     "note": "Tepi medial melebar ke arah epicondylus medialis dan memberi perlekatan pada septum intermuskular medial.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.851,
+      0.112,
+      0.428
+    ],
+    "yaw": 53,
+    "pitch": 0
   },
   {
     "globalIndex": 61,
@@ -3464,7 +3897,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Epicondylus medialis humeri",
     "alias": "Epikondilus medial",
     "note": "Epikondilus di sisi dalam siku menjadi tempat asal bersama sejumlah otot fleksor lengan bawah. Saraf ulnar lewat di belakangnya.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.98,
+      0.035,
+      0.567
+    ],
+    "yaw": 30,
+    "pitch": 2
   },
   {
     "globalIndex": 62,
@@ -3476,7 +3916,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Epicondylus lateralis humeri",
     "alias": "Epikondilus lateral",
     "note": "Teraba pada sisi lateral siku, di luar permukaan sendi capitulum. Menjadi tempat asal bersama sejumlah otot ekstensor.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.02,
+      0.03,
+      0.575
+    ],
+    "yaw": -42,
+    "pitch": 0
   },
   {
     "globalIndex": 63,
@@ -3488,7 +3935,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Capitulum humeri",
     "alias": "Permukaan sendi untuk radius",
     "note": "Bagian lateral kondilus yang membulat ke anterior dan inferior. Permukaan ini bersendi dengan fovea articularis capitis radii.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.225,
+      0.02,
+      0.897
+    ],
+    "yaw": -7,
+    "pitch": -8
   },
   {
     "globalIndex": 64,
@@ -3500,7 +3954,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Trochlea humeri",
     "alias": "Katrol humerus",
     "note": "Permukaan berbentuk katrol ini bersendi dengan incisura trochlearis ulnae. Perhatikan bibir medialnya yang menonjol lebih jauh ke distal.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.606,
+      0.02,
+      0.787
+    ],
+    "yaw": 8,
+    "pitch": -16
   },
   {
     "globalIndex": 65,
@@ -3512,7 +3973,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Fossa radialis",
     "alias": "Lekuk radial",
     "note": "Lekuk anterior di atas capitulum menerima bagian tepi kepala radius saat fleksi siku.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.241,
+      0.064,
+      0.53
+    ],
+    "yaw": -3,
+    "pitch": 8
   },
   {
     "globalIndex": 66,
@@ -3524,7 +3992,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Fossa coronoidea",
     "alias": "Lekuk koronoid",
     "note": "Lekuk anterior di atas trochlea menerima processus coronoideus ulnae saat fleksi siku.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.561,
+      0.061,
+      0.469
+    ],
+    "yaw": 0,
+    "pitch": 7
   },
   {
     "globalIndex": 67,
@@ -3536,7 +4011,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Fossa olecrani",
     "alias": "Lekuk olekranon",
     "note": "Lekuk besar di sisi posterior ujung distal. Olecranon ulnae masuk ke lekuk ini saat ekstensi siku.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.561,
+      0.066,
+      0.398
+    ],
+    "yaw": 180,
+    "pitch": 0
   },
   {
     "globalIndex": 68,
@@ -3548,7 +4030,14 @@ export const EPITOME_HUMERUS_27: ShoulderLandmark[] = [
     "name": "Sulcus nervi ulnaris",
     "alias": "Alur saraf ulnar",
     "note": "Telusuri alur di belakang epicondylus medialis. N. ulnaris berada di dekat permukaan kulit saat melintas di sini.",
-    "synonyms": []
+    "synonyms": [],
+    "normPos": [
+      0.843,
+      0.021,
+      0.3
+    ],
+    "yaw": 163,
+    "pitch": -3
   }
 ];
 
@@ -3565,7 +4054,14 @@ export const EPITOME_FACETS_3: HumerusFacet[] = [
     "name": "Tuberculum majus",
     "alias": "M. supraspinatus",
     "caption": "Faset superior",
-    "note": "M. supraspinatus terutama berinsersi di bagian depan faset superior. Sebagian serat m. infraspinatus juga dapat mencapai faset ini."
+    "note": "M. supraspinatus terutama berinsersi di bagian depan faset superior. Sebagian serat m. infraspinatus juga dapat mencapai faset ini.",
+    "normPos": [
+      0.272,
+      0.98,
+      0.563
+    ],
+    "yaw": -68,
+    "pitch": 53
   },
   {
     "index": 1,
@@ -3573,7 +4069,14 @@ export const EPITOME_FACETS_3: HumerusFacet[] = [
     "name": "Tuberculum majus",
     "alias": "M. infraspinatus",
     "caption": "Faset tengah",
-    "note": "M. infraspinatus terutama berinsersi di faset tengah. Sebagian seratnya meluas ke faset superior."
+    "note": "M. infraspinatus terutama berinsersi di faset tengah. Sebagian seratnya meluas ke faset superior.",
+    "normPos": [
+      0.266,
+      0.98,
+      0.127
+    ],
+    "yaw": -115,
+    "pitch": 35
   },
   {
     "index": 2,
@@ -3581,7 +4084,14 @@ export const EPITOME_FACETS_3: HumerusFacet[] = [
     "name": "Tuberculum majus",
     "alias": "M. teres minor",
     "caption": "Faset inferior",
-    "note": "M. teres minor berinsersi pada faset inferior yang hampir tegak di sisi posterolateral tuberculum majus."
+    "note": "M. teres minor berinsersi pada faset inferior yang hampir tegak di sisi posterolateral tuberculum majus.",
+    "normPos": [
+      0.264,
+      0.949,
+      0.02
+    ],
+    "yaw": -131,
+    "pitch": 3
   }
 ];
 

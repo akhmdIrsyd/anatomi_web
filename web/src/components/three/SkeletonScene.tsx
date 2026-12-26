@@ -10,6 +10,8 @@ import { findEpitomeBoneByNode } from '../../data/epitomeCatalog';
 export interface BoundsInfo {
   center: [number, number, number];
   size: [number, number, number];
+  min: [number, number, number];
+  max: [number, number, number];
   radius: number;
 }
 
@@ -133,6 +135,8 @@ function boxToBoundsInfo(box: THREE.Box3): BoundsInfo {
   return {
     center: [center.x, center.y, center.z],
     size: [size.x, size.y, size.z],
+    min: [box.min.x, box.min.y, box.min.z],
+    max: [box.max.x, box.max.y, box.max.z],
     radius: Math.max(0.18, sphere.radius),
   };
 }

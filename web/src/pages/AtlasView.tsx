@@ -429,6 +429,15 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
         activeRegionSlug={activeRegionSlug}
         activeStructure={null}
         activeBoneNodes={activeBoneNodes}
+        shoulderPins={shoulderMode && shoulderSubTab === 'landmarks' ? activeShoulderList : []}
+        activeShoulderLandmark={
+          shoulderMode && shoulderSubTab === 'landmarks' ? selectedShoulderLandmark : null
+        }
+        onSelectShoulderLandmark={(lm) => {
+          setShoulderBoneTab(lm.bone);
+          setShoulderGroupIdx(lm.group);
+          setSelectedShoulderLandmark(lm);
+        }}
         hoveredRegionSlug={
           selectedRegionIdx === null && !activeBone && !shoulderMode ? hoveredRegionSlug : null
         }

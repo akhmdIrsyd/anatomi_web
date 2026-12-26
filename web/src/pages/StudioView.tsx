@@ -122,6 +122,8 @@ export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas 
         onToggleSideLight={() => setSideLight((prev) => !prev)}
         regions={regions}
         activeStructure={presetId === 'full' ? selectedStructure : null}
+        shoulderPins={presetId !== 'full' && activeLandmark ? [activeLandmark] : []}
+        activeShoulderLandmark={presetId !== 'full' ? activeLandmark : null}
         renderMode={renderMode}
         onRenderModeChange={setRenderMode}
         hiddenMeshKeys={hiddenMeshKeys}
