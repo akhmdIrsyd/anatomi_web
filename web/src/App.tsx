@@ -14,7 +14,7 @@ import { LecturerView } from './pages/LecturerView';
 import { preloadRealSkeleton } from './components/three/SkeletonScene';
 
 const AuthenticatedApp: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, isOnline, isOfflineGuest, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('atlas');
   const [regions, setRegions] = useState<Region[]>([]);
   const [summary, setSummary] = useState<AtlasSummary>({
@@ -39,6 +39,14 @@ const AuthenticatedApp: React.FC = () => {
   useEffect(() => {
     void loadAtlas();
   }, [loadAtlas]);
+
+  const hideProgress = isOfflineGuest || !isOnline || user?.role === 'GUEST';
+
+  useEffect(() => {
+    if (hideProgress && activeTab === 'progress') {
+      setActiveTab('atlas');
+    }
+  }, [hideProgress, activeTab]);
 
   if (!user) return null;
 
@@ -80,14 +88,17 @@ const AuthenticatedApp: React.FC = () => {
             <StudioView regions={regions} onRefreshAtlas={loadAtlas} />
           )}
           {activeTab === 'practicum' && <PracticumView regions={regions} />}
-          {activeTab === 'progress' && user.role !== 'LECTURER' && user.role !== 'ADMIN' && (
-            <ProgressView
-              onOpenStructureInAtlas={(slug) => {
-                setJumpStructureSlug(slug);
-                setActiveTab('atlas');
-              }}
-            />
-          )}
+          {activeTab === 'progress' &&
+            !hideProgress &&
+            user.role !== 'LECTURER' &&
+            user.role !== 'ADMIN' && (
+              <ProgressView
+                onOpenStructureInAtlas={(slug) => {
+                  setJumpStructureSlug(slug);
+                  setActiveTab('atlas');
+                }}
+              />
+            )}
           {activeTab === 'lecturer' && (user.role === 'LECTURER' || user.role === 'ADMIN') && (
             <LecturerView regions={regions} onRefreshAtlas={loadAtlas} />
           )}
