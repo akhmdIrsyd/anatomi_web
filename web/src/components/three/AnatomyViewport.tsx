@@ -31,6 +31,8 @@ export interface PartMarker3D {
   normPos: [number, number, number];
   yaw: number;
   pitch: number;
+  blind?: boolean;
+  pinLabel?: string;
 }
 
 function getDirectionFromYawPitch(yawDeg: number, pitchDeg: number): [number, number, number] {
@@ -309,6 +311,7 @@ export interface AnatomyViewportProps {
   activeBoneNodes?: string[];
   partPins?: PartMarker3D[];
   activePartMarker?: PartMarker3D | null;
+  alwaysShowPartPins?: boolean;
   onSelectPartMarker?: (part: PartMarker3D) => void;
   activeLandmarkId?: string | null;
   hoveredLandmarkId?: string | null;
@@ -347,6 +350,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   activeBoneNodes = [],
   partPins = [],
   activePartMarker = null,
+  alwaysShowPartPins = false,
   onSelectPartMarker,
   activeLandmarkId,
   hoveredLandmarkId: externalHoveredLandmarkId,
@@ -403,6 +407,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
   const hasActiveFocus =
     activeBoneNodes.length > 0 ||
+    Boolean(activePartMarker) ||
     Boolean(effectiveMeshKey) ||
     Boolean(activeRegion) ||
     (mode === 'shoulder' && shoulderJointFocus !== 'all');
@@ -992,32 +997,53 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                       depthTest={false}
                     />
                   </mesh>
-                  {/* Clean editorial dark-glass callout pill */}
+                  {/* Clean editorial dark-glass callout pill (or anonymous '?' quiz badge when blind=true) */}
                   <Html center zIndexRange={[60, 50]}>
-                    <div className="pointer-events-none relative flex items-center">
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full border border-gold-400/90 bg-botanical-950/90 shadow-[0_0_12px_rgba(226,183,104,0.65)]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-gold-400" />
-                      </span>
-                      <div className="absolute left-5 flex items-center">
-                        <span className="h-px w-5 bg-gold-400/75" />
-                        <div className="whitespace-nowrap rounded-lg border border-gold-400/35 bg-botanical-950/92 px-2.5 py-1 shadow-xl backdrop-blur-md">
-                          <div className="text-[11px] font-semibold leading-tight text-ivory-50">
-                            {activePartMarker.name}
-                          </div>
-                          <div className="text-[10px] leading-tight text-white/65">
-                            {activePartMarker.alias}
+                    {activePartMarker.blind ? (
+                      <div className="pointer-events-none relative flex items-center">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-gold-400 bg-botanical-950/95 text-[11px] font-bold text-gold-400 shadow-[0_0_16px_rgba(226,183,104,0.85)]">
+                          {activePartMarker.pinLabel || '?'}
+                        </span>
+                        <div className="absolute left-7 flex items-center">
+                          <span className="h-px w-4 bg-gold-400/75" />
+                          <div className="whitespace-nowrap rounded-lg border border-gold-400/40 bg-botanical-950/92 px-2.5 py-1 shadow-xl backdrop-blur-md">
+                            <div className="text-[11px] font-semibold leading-tight text-gold-400">
+                              {activePartMarker.name}
+                            </div>
+                            {activePartMarker.alias && (
+                              <div className="text-[10px] leading-tight text-white/65">
+                                {activePartMarker.alias}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="pointer-events-none relative flex items-center">
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full border border-gold-400/90 bg-botanical-950/90 shadow-[0_0_12px_rgba(226,183,104,0.65)]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-gold-400" />
+                        </span>
+                        <div className="absolute left-5 flex items-center">
+                          <span className="h-px w-5 bg-gold-400/75" />
+                          <div className="whitespace-nowrap rounded-lg border border-gold-400/35 bg-botanical-950/92 px-2.5 py-1 shadow-xl backdrop-blur-md">
+                            <div className="text-[11px] font-semibold leading-tight text-ivory-50">
+                              {activePartMarker.name}
+                            </div>
+                            <div className="text-[10px] leading-tight text-white/65">
+                              {activePartMarker.alias}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </Html>
                 </group>
               );
             })()}
 
-          {/* Interactive Numbered 3D Pins for All Parts of the Active Bone */}
+          {/* Interactive Numbered/Lettered 3D Pins for All Parts of the Active Bone or Quiz Candidates */}
           {bounds &&
-            showLabels &&
+            (showLabels || alwaysShowPartPins) &&
             partPins.length > 0 &&
             partPins.map((part, idx) => {
               const isAct = activePartMarker?.id === part.id;
@@ -1032,18 +1058,23 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                 explodedFactor
               );
               if (!hit) return null;
+              const labelText = part.pinLabel || String(idx + 1);
               return (
-                <Html key={part.id} position={hit.pos} center zIndexRange={[20, 10]}>
+                <Html key={part.id} position={hit.pos} center zIndexRange={[25, 15]}>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectPartMarker?.(part);
                     }}
-                    title={`${part.name} (${part.alias})`}
-                    className="flex h-4 w-4 items-center justify-center rounded-full border border-white/45 bg-botanical-950/85 text-[9px] font-semibold text-white/90 shadow-md transition hover:scale-125 hover:border-gold-400 hover:bg-gold-400 hover:text-botanical-950"
+                    title={part.blind ? `Pilih lokasi ${labelText}` : `${part.name} (${part.alias})`}
+                    className={`flex items-center justify-center rounded-full border font-bold shadow-md transition hover:scale-125 ${
+                      part.blind
+                        ? 'h-6 w-6 border-gold-400 bg-botanical-950/92 text-[11px] text-gold-400 shadow-[0_0_10px_rgba(226,183,104,0.45)] hover:bg-gold-400 hover:text-botanical-950'
+                        : 'h-4 w-4 border-white/45 bg-botanical-950/85 text-[9px] text-white/90 hover:border-gold-400 hover:bg-gold-400 hover:text-botanical-950'
+                    }`}
                   >
-                    {idx + 1}
+                    {labelText}
                   </button>
                 </Html>
               );
