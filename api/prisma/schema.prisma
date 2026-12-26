@@ -38,30 +38,45 @@ model User {
   createdAt        DateTime            @default(now()) @map("created_at")
   updatedAt        DateTime            @updatedAt @map("updated_at")
 
-  classroom        Classroom?          @relation("ClassroomMembers", fields: [classroomId], references: [id], onDelete: SetNull)
-  createdClasses   Classroom[]         @relation("ClassroomCreator")
+  classroom        Classroom?            @relation("ClassroomMembers", fields: [classroomId], references: [id], onDelete: SetNull)
+  createdClasses   Classroom[]           @relation("ClassroomCreator")
+  enrollments      ClassroomEnrollment[]
   studyProgress    UserStudyProgress[]
-  createdQuizzes   PracticumQuiz[]     @relation("QuizCreator")
+  createdQuizzes   PracticumQuiz[]       @relation("QuizCreator")
   quizAttempts     QuizAttempt[]
 
   @@map("users")
 }
 
 model Classroom {
-  id          String   @id @default(uuid())
+  id          String                @id @default(uuid())
   name        String
-  code        String   @unique
-  description String   @default("")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdById String   @map("created_by_id")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  code        String                @unique
+  description String                @default("")
+  isActive    Boolean               @default(true) @map("is_active")
+  createdById String                @map("created_by_id")
+  createdAt   DateTime              @default(now()) @map("created_at")
+  updatedAt   DateTime              @updatedAt @map("updated_at")
 
-  createdBy   User            @relation("ClassroomCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  members     User[]          @relation("ClassroomMembers")
+  createdBy   User                  @relation("ClassroomCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members     User[]                @relation("ClassroomMembers")
+  enrollments ClassroomEnrollment[]
   quizzes     PracticumQuiz[]
 
   @@map("classrooms")
+}
+
+model ClassroomEnrollment {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  classroomId String    @map("classroom_id")
+  joinedAt    DateTime  @default(now()) @map("joined_at")
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, classroomId])
+  @@map("classroom_enrollments")
 }
 
 model Region {

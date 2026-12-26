@@ -65,17 +65,22 @@ export const Navbar: React.FC<NavbarProps> = ({
     }
   };
 
+  const loadMyClasses = async () => {
+    setLoadingClasses(true);
+    try {
+      const res = await apiRequest<{ classrooms: ClassroomInfo[] }>('/classes/my');
+      setActiveClasses(res.classrooms);
+    } finally {
+      setLoadingClasses(false);
+    }
+  };
+
   const openClassPicker = async () => {
     const nextOpen = !classMenuOpen;
     setClassMenuOpen(nextOpen);
+    setJoinCodeError(null);
     if (nextOpen) {
-      setLoadingClasses(true);
-      try {
-        const res = await apiRequest<{ classrooms: ClassroomInfo[] }>('/classes/active');
-        setActiveClasses(res.classrooms);
-      } finally {
-        setLoadingClasses(false);
-      }
+      await loadMyClasses();
     }
   };
 
@@ -109,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     try {
       await joinClassByCode(joinCodeInput.trim().toUpperCase());
       setJoinCodeInput('');
-      setClassMenuOpen(false);
+      await loadMyClasses();
     } catch (err) {
       setJoinCodeError(err instanceof Error ? err.message : 'Kode kelas tidak valid.');
     } finally {
@@ -228,7 +233,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {classMenuOpen && (
               <div className="fixed left-3 right-3 top-16 z-50 rounded-2xl border border-white/15 bg-botanical-950/95 p-3.5 text-white shadow-2xl backdrop-blur-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
                 <p className="text-[10px] font-semibold uppercase tracking-widest text-cyanGlow-400">
-                  MASUK KELAS DENGAN KODE
+                  GABUNG KELAS DARI KODE
                 </p>
                 <form onSubmit={handleJoinByCode} className="mt-1.5 flex gap-1.5">
                   <input
@@ -238,7 +243,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setJoinCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''));
                       setJoinCodeError(null);
                     }}
-                    placeholder="Kode kelas (mis. ANAT-B)"
+                    placeholder="Kode kelas dari dosen (mis. ANAT-B)"
                     className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-white placeholder:text-white/40 outline-none focus:border-cyanGlow-400"
                   />
                   <button
@@ -246,7 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     disabled={switchingClass || !joinCodeInput.trim()}
                     className="rounded-lg bg-cyanGlow-400 px-3 py-1.5 text-xs font-bold text-botanical-950 transition hover:bg-cyanGlow-500 disabled:opacity-50"
                   >
-                    Masuk
+                    Gabung
                   </button>
                 </form>
                 {joinCodeError && (
@@ -254,29 +259,32 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
 
                 <p className="mt-3.5 text-[10px] font-semibold uppercase tracking-widest text-white/60">
-                  ATAU PILIH KELAS AKTIF
+                  KELAS SAYA · PILIH AKTIF DEFAULT
                 </p>
 
                 <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
                   {loadingClasses ? (
-                    <p className="py-4 text-center text-xs text-white/60">Memuat kelas aktif...</p>
+                    <p className="py-4 text-center text-xs text-white/60">Memuat kelas Anda...</p>
                   ) : activeClasses.length === 0 ? (
                     <p className="py-4 text-center text-xs text-white/60">
-                      Belum ada kelas yang diaktifkan oleh dosen.
+                      Belum tergabung di kelas mana pun. Masukkan kode kelas dari dosen di atas.
                     </p>
                   ) : (
                     activeClasses.map((cls) => {
                       const isCurrent = user.classroomId === cls.id;
+                      const isDisabled = switchingClass || !cls.isActive;
                       return (
                         <button
                           key={cls.id}
                           type="button"
-                          disabled={switchingClass}
+                          disabled={isDisabled}
                           onClick={() => handleSelectClass(cls.id)}
                           className={`flex w-full items-start justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
-                            isCurrent
-                              ? 'border-cyanGlow-400/60 bg-cyanGlow-400/15'
-                              : 'border-white/10 bg-white/5 hover:border-white/25 hover:bg-white/10'
+                            !cls.isActive
+                              ? 'cursor-not-allowed border-white/5 bg-white/[0.03] opacity-55'
+                              : isCurrent
+                                ? 'border-cyanGlow-400/60 bg-cyanGlow-400/15'
+                                : 'border-white/10 bg-white/5 hover:border-white/25 hover:bg-white/10'
                           }`}
                         >
                           <div className="min-w-0">
@@ -288,13 +296,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 {cls.name}
                               </p>
                             </div>
-                            {cls.description && (
+                            {!cls.isActive ? (
+                              <p className="mt-1 text-[10px] text-gold-400">
+                                Kelas sedang dinonaktifkan dosen
+                              </p>
+                            ) : cls.description ? (
                               <p className="mt-1 line-clamp-2 text-[11px] text-white/60">
                                 {cls.description}
                               </p>
-                            )}
+                            ) : null}
                           </div>
-                          {isCurrent && <Check className="mt-0.5 h-4 w-4 shrink-0 text-cyanGlow-400" />}
+                          {isCurrent && cls.isActive && (
+                            <span className="mt-0.5 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-cyanGlow-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-cyanGlow-300">
+                              <Check className="h-3 w-3" /> Default
+                            </span>
+                          )}
                         </button>
                       );
                     })

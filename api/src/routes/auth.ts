@@ -85,6 +85,9 @@ router.post('/register', async (req, res) => {
         institution: institution.trim() || 'Mahasiswa',
         cohort: cohort?.trim() || 'Mahasiswa',
         classroomId: classroom.id,
+        enrollments: {
+          create: { classroomId: classroom.id },
+        },
       },
       select: userSelect,
     });

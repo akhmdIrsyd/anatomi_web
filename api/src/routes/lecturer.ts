@@ -18,7 +18,13 @@ router.get('/overview', async (req, res) => {
       prisma.user.findMany({
         where: isAdmin
           ? { role: UserRole.STUDENT }
-          : { role: UserRole.STUDENT, classroom: { createdById: userId } },
+          : {
+              role: UserRole.STUDENT,
+              OR: [
+                { classroom: { createdById: userId } },
+                { enrollments: { some: { classroom: { createdById: userId } } } },
+              ],
+            },
         orderBy: { fullName: 'asc' },
         select: {
           id: true,
@@ -31,6 +37,7 @@ router.get('/overview', async (req, res) => {
           cohort: true,
           classroomId: true,
           classroom: { select: { id: true, name: true, code: true, isActive: true } },
+          enrollments: { select: { classroomId: true } },
           createdAt: true,
           studyProgress: {
             select: { status: true },
@@ -68,7 +75,7 @@ router.get('/overview', async (req, res) => {
         orderBy: { createdAt: 'desc' },
         include: {
           createdBy: { select: { id: true, fullName: true } },
-          _count: { select: { members: true, quizzes: true } },
+          _count: { select: { members: true, enrollments: true, quizzes: true } },
         },
       }),
     ]);
@@ -124,7 +131,7 @@ router.get('/overview', async (req, res) => {
         isActive: c.isActive,
         createdById: c.createdById,
         lecturerName: c.createdBy.fullName,
-        memberCount: c._count.members,
+        memberCount: Math.max(c._count.enrollments, c._count.members),
         quizCount: c._count.quizzes,
         createdAt: c.createdAt,
       })),
@@ -173,7 +180,7 @@ router.get('/classes', async (req, res) => {
       orderBy: { createdAt: 'desc' },
       include: {
         createdBy: { select: { fullName: true } },
-        _count: { select: { members: true, quizzes: true } },
+        _count: { select: { members: true, enrollments: true, quizzes: true } },
       },
     });
     res.json({
@@ -185,7 +192,7 @@ router.get('/classes', async (req, res) => {
         isActive: c.isActive,
         createdById: c.createdById,
         lecturerName: c.createdBy.fullName,
-        memberCount: c._count.members,
+        memberCount: Math.max(c._count.enrollments, c._count.members),
         quizCount: c._count.quizzes,
         createdAt: c.createdAt,
       })),
@@ -296,6 +303,24 @@ router.get('/classes/:id/members', async (req, res) => {
               quizAttempts: { select: { percentage: true, completedAt: true } },
             },
           },
+          enrollments: {
+            where: { user: { role: UserRole.STUDENT } },
+            orderBy: { joinedAt: 'desc' },
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  identifierNumber: true,
+                  isActive: true,
+                  createdAt: true,
+                  studyProgress: { select: { status: true } },
+                  quizAttempts: { select: { percentage: true, completedAt: true } },
+                },
+              },
+            },
+          },
         },
       }),
       prisma.anatomicalStructure.count(),
@@ -310,26 +335,33 @@ router.get('/classes/:id/members', async (req, res) => {
       return;
     }
 
-    const members = classroom.members.map((m) => {
-      const mastered = m.studyProgress.filter((p) => p.status === 'MASTERED').length;
-      const avgScore =
-        m.quizAttempts.length > 0
-          ? Math.round(
-              m.quizAttempts.reduce((acc, a) => acc + a.percentage, 0) / m.quizAttempts.length
-            )
-          : null;
-      return {
-        id: m.id,
-        fullName: m.fullName,
-        email: m.email,
-        identifierNumber: m.identifierNumber,
-        isActive: m.isActive,
-        masteryPercent: structuresCount > 0 ? Math.round((mastered / structuresCount) * 100) : 0,
-        attemptCount: m.quizAttempts.length,
-        averageScore: avgScore,
-        createdAt: m.createdAt,
-      };
-    });
+    // Merge enrolled students + legacy direct classroomId members without duplicates
+    const studentMap = new Map<string, (typeof classroom.members)[number]>();
+    for (const e of classroom.enrollments) studentMap.set(e.user.id, e.user);
+    for (const m of classroom.members) studentMap.set(m.id, m);
+
+    const members = Array.from(studentMap.values())
+      .sort((a, b) => a.fullName.localeCompare(b.fullName))
+      .map((m) => {
+        const mastered = m.studyProgress.filter((p) => p.status === 'MASTERED').length;
+        const avgScore =
+          m.quizAttempts.length > 0
+            ? Math.round(
+                m.quizAttempts.reduce((acc, a) => acc + a.percentage, 0) / m.quizAttempts.length
+              )
+            : null;
+        return {
+          id: m.id,
+          fullName: m.fullName,
+          email: m.email,
+          identifierNumber: m.identifierNumber,
+          isActive: m.isActive,
+          masteryPercent: structuresCount > 0 ? Math.round((mastered / structuresCount) * 100) : 0,
+          attemptCount: m.quizAttempts.length,
+          averageScore: avgScore,
+          createdAt: m.createdAt,
+        };
+      });
 
     res.json({
       classroom: {
@@ -362,15 +394,27 @@ router.delete('/classes/:id/members/:studentId', async (req, res) => {
     }
 
     const student = await prisma.user.findUnique({ where: { id: req.params.studentId } });
-    if (!student || student.classroomId !== classroom.id) {
-      res.status(404).json({ error: 'Mahasiswa tidak berada di kelas ini.' });
+    if (!student) {
+      res.status(404).json({ error: 'Mahasiswa tidak ditemukan.' });
       return;
     }
 
-    await prisma.user.update({
-      where: { id: student.id },
-      data: { classroomId: null },
+    // Remove enrollment in this class
+    await prisma.classroomEnrollment.deleteMany({
+      where: { userId: student.id, classroomId: classroom.id },
     });
+
+    // If kicked class was their active default class, switch default to another active enrolled class (or null)
+    if (student.classroomId === classroom.id) {
+      const nextEnrollment = await prisma.classroomEnrollment.findFirst({
+        where: { userId: student.id, classroom: { isActive: true } },
+        orderBy: { joinedAt: 'desc' },
+      });
+      await prisma.user.update({
+        where: { id: student.id },
+        data: { classroomId: nextEnrollment?.classroomId || null },
+      });
+    }
 
     res.json({ kicked: true, studentName: student.fullName });
   } catch (err) {
