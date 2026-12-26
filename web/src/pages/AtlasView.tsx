@@ -15,9 +15,10 @@ import {
   X,
 } from 'lucide-react';
 import { AnatomicalStructure, AtlasSummary, Region, RenderMode } from '../types/anatomy';
-import { AnatomyViewport } from '../components/three/AnatomyViewport';
+import { AnatomyViewport, PartMarker3D } from '../components/three/AnatomyViewport';
 import { RegionIcon } from '../components/RegionIcon';
 import { apiRequest } from '../lib/api';
+import { BonePartLandmark, getLandmarksForBone } from '../data/allRegionsLandmarks';
 import {
   EPITOME_BONES,
   EPITOME_CLAVICLE_15,
@@ -79,6 +80,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
   const [selectedRegionIdx, setSelectedRegionIdx] = useState<number | null>(null);
   const [activeSubgroupFilter, setActiveSubgroupFilter] = useState<string>('ALL');
   const [activeBone, setActiveBone] = useState<EpitomeBone | null>(null);
+  const [selectedBonePart, setSelectedBonePart] = useState<BonePartLandmark | null>(null);
   const [activeDbStructure, setActiveDbStructure] = useState<AnatomicalStructure | null>(null);
   const [hoveredRegionSlug, setHoveredRegionSlug] = useState<string | null>(null);
 
@@ -239,10 +241,17 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     return dbRegion.structures[0] || null;
   };
 
+  const activeBoneParts = useMemo(() => {
+    if (!activeBone) return [];
+    return getLandmarksForBone(activeBone);
+  }, [activeBone]);
+
   const handleSelectBone = async (bone: EpitomeBone) => {
     setHoveredRegionSlug(null);
     setShoulderMode(false);
     setActiveBone(bone);
+    const parts = getLandmarksForBone(bone);
+    setSelectedBonePart(parts[0] || null);
     setSelectedRegionIdx(bone.r);
     setPanelOpen(true);
     setMobileSheetExpanded(true);
@@ -404,6 +413,55 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     return pool.filter((item) => item.group === shoulderGroupIdx);
   }, [shoulderBoneTab, shoulderGroupIdx]);
 
+  // Unified 3D part pins & active golden spotlight for BOTH Kompleks Bahu (69 penanda) AND ALL 199 bones across ALL 6 regions!
+  const { partPins3D, activePartMarker3D } = useMemo<{
+    partPins3D: PartMarker3D[];
+    activePartMarker3D: PartMarker3D | null;
+  }>(() => {
+    if (shoulderMode && shoulderSubTab === 'landmarks') {
+      const toMarker = (lm: ShoulderLandmark): PartMarker3D => ({
+        id: lm.uid,
+        name: lm.name,
+        alias: lm.alias,
+        nodeName: EPITOME_SHOULDER_COPY.bones[lm.bone].nodeName,
+        normPos: lm.normPos,
+        yaw: lm.yaw,
+        pitch: lm.pitch,
+      });
+      return {
+        partPins3D: activeShoulderList.map(toMarker),
+        activePartMarker3D: toMarker(selectedShoulderLandmark),
+      };
+    }
+
+    if (!shoulderMode && activeBone && activeBoneParts.length > 0) {
+      const defaultNode = activeBone.nodes[0] || '';
+      const toMarker = (p: BonePartLandmark): PartMarker3D => ({
+        id: p.id,
+        name: p.name,
+        alias: p.alias,
+        nodeName: p.nodeName || defaultNode,
+        normPos: p.normPos,
+        yaw: p.yaw,
+        pitch: p.pitch,
+      });
+      return {
+        partPins3D: activeBoneParts.slice(0, 12).map(toMarker),
+        activePartMarker3D: selectedBonePart ? toMarker(selectedBonePart) : null,
+      };
+    }
+
+    return { partPins3D: [], activePartMarker3D: null };
+  }, [
+    shoulderMode,
+    shoulderSubTab,
+    activeShoulderList,
+    selectedShoulderLandmark,
+    activeBone,
+    activeBoneParts,
+    selectedBonePart,
+  ]);
+
   const viewportHint = shoulderMode
     ? shoulderSubTab === 'landmarks'
       ? `${selectedShoulderLandmark.name} · ${selectedShoulderLandmark.alias}`
@@ -429,14 +487,20 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
         activeRegionSlug={activeRegionSlug}
         activeStructure={null}
         activeBoneNodes={activeBoneNodes}
-        shoulderPins={shoulderMode && shoulderSubTab === 'landmarks' ? activeShoulderList : []}
-        activeShoulderLandmark={
-          shoulderMode && shoulderSubTab === 'landmarks' ? selectedShoulderLandmark : null
-        }
-        onSelectShoulderLandmark={(lm) => {
-          setShoulderBoneTab(lm.bone);
-          setShoulderGroupIdx(lm.group);
-          setSelectedShoulderLandmark(lm);
+        partPins={partPins3D}
+        activePartMarker={activePartMarker3D}
+        onSelectPartMarker={(part) => {
+          if (shoulderMode) {
+            const found = EPITOME_SHOULDER_69.find((lm) => lm.uid === part.id);
+            if (found) {
+              setShoulderBoneTab(found.bone);
+              setShoulderGroupIdx(found.group);
+              setSelectedShoulderLandmark(found);
+            }
+          } else {
+            const found = activeBoneParts.find((p) => p.id === part.id);
+            if (found) setSelectedBonePart(found);
+          }
         }}
         hoveredRegionSlug={
           selectedRegionIdx === null && !activeBone && !shoulderMode ? hoveredRegionSlug : null
@@ -1054,7 +1118,74 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                   </p>
                 </div>
 
-                {activeDbStructure && (
+                {/* Interactive 3D Parts & Landmarks for EVERY Bone Across ALL 6 Regions! */}
+              {activeBoneParts.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                      Bagian & Penanda 3D ({activeBoneParts.length})
+                    </span>
+                    <span className="text-[10px] text-slate-400">Klik untuk sorot di 3D</span>
+                  </div>
+
+                  {selectedBonePart && (
+                    <div className="rounded-2xl border border-amber-300/80 bg-amber-50/70 p-3.5 shadow-sm">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-bold text-botanical-950">
+                            {selectedBonePart.name}
+                          </div>
+                          <div className="text-xs font-medium text-amber-800">
+                            {selectedBonePart.alias}
+                          </div>
+                        </div>
+                        {selectedBonePart.ta && (
+                          <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-botanical-900">
+                            TA2 {selectedBonePart.ta}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                        {selectedBonePart.note}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="max-h-56 divide-y divide-ivory-200/70 overflow-y-auto rounded-2xl border border-ivory-200 bg-white">
+                    {activeBoneParts.map((part, idx) => {
+                      const isAct = selectedBonePart?.id === part.id;
+                      return (
+                        <button
+                          key={part.id}
+                          type="button"
+                          onClick={() => setSelectedBonePart(part)}
+                          className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition ${
+                            isAct ? 'bg-amber-50/90' : 'hover:bg-ivory-50'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-amber-400 text-botanical-950'
+                                : 'bg-ivory-100 text-slate-500'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold text-botanical-950">
+                              {part.name}
+                            </div>
+                            <div className="truncate text-[10px] text-slate-500">{part.alias}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {activeDbStructure && (
                   <button
                     type="button"
                     onClick={() => handleToggleBookmark(activeDbStructure)}
@@ -1092,6 +1223,73 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
                   <span className="text-xs font-semibold">Lihat penanda TA2 & sendi bahu</span>
                   <ArrowRight className="h-4 w-4 text-cyanGlow-400" />
                 </button>
+              )}
+
+              {/* Interactive 3D Parts & Landmarks for EVERY Bone Across ALL 6 Regions! */}
+              {activeBoneParts.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                      Bagian & Penanda 3D ({activeBoneParts.length})
+                    </span>
+                    <span className="text-[10px] text-slate-400">Klik untuk sorot di 3D</span>
+                  </div>
+
+                  {selectedBonePart && (
+                    <div className="rounded-2xl border border-amber-300/80 bg-amber-50/70 p-3.5 shadow-sm">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-bold text-botanical-950">
+                            {selectedBonePart.name}
+                          </div>
+                          <div className="text-xs font-medium text-amber-800">
+                            {selectedBonePart.alias}
+                          </div>
+                        </div>
+                        {selectedBonePart.ta && (
+                          <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-botanical-900">
+                            TA2 {selectedBonePart.ta}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                        {selectedBonePart.note}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="max-h-56 divide-y divide-ivory-200/70 overflow-y-auto rounded-2xl border border-ivory-200 bg-white">
+                    {activeBoneParts.map((part, idx) => {
+                      const isAct = selectedBonePart?.id === part.id;
+                      return (
+                        <button
+                          key={part.id}
+                          type="button"
+                          onClick={() => setSelectedBonePart(part)}
+                          className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition ${
+                            isAct ? 'bg-amber-50/90' : 'hover:bg-ivory-50'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-amber-400 text-botanical-950'
+                                : 'bg-ivory-100 text-slate-500'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold text-botanical-950">
+                              {part.name}
+                            </div>
+                            <div className="truncate text-[10px] text-slate-500">{part.alias}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
 
               {activeDbStructure && (

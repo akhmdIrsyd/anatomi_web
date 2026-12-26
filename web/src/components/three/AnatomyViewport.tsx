@@ -25,7 +25,16 @@ import {
   RenderMode,
 } from '../../types/anatomy';
 import { SkeletonBoundsMap, SkeletonScene } from './SkeletonScene';
-import { ShoulderLandmark } from '../../data/epitomeCatalog';
+
+export interface PartMarker3D {
+  id: string;
+  name: string;
+  alias: string;
+  nodeName: string;
+  normPos: [number, number, number];
+  yaw: number;
+  pitch: number;
+}
 
 function getDirectionFromYawPitch(yawDeg: number, pitchDeg: number): [number, number, number] {
   const yaw = (yawDeg * Math.PI) / 180;
@@ -37,20 +46,18 @@ function getDirectionFromYawPitch(yawDeg: number, pitchDeg: number): [number, nu
   ];
 }
 
-function getShoulderLandmarkWorldPos(
-  lm: ShoulderLandmark,
+function getPartWorldPos(
+  part: PartMarker3D,
   bounds: SkeletonBoundsMap | null,
   mode: 'skeleton' | 'shoulder',
   onlyMeshKey: string | null,
   explodedFactor: number
-): [number, number, number] | null {
+): { pos: [number, number, number]; radius: number } | null {
   if (!bounds?.nodes) return null;
-  const nodeName =
-    lm.bone === 'S' ? 'right-scapula' : lm.bone === 'C' ? 'right-clavicle' : 'right-humerus';
-  const nb = bounds.nodes[nodeName];
+  const nb = bounds.nodes[part.nodeName];
   if (!nb) return null;
 
-  const [u, v, w] = lm.normPos;
+  const [u, v, w] = part.normPos;
   let x = nb.min[0] + u * (nb.max[0] - nb.min[0]);
   let y = nb.min[1] + v * (nb.max[1] - nb.min[1]);
   let z = nb.min[2] + w * (nb.max[2] - nb.min[2]);
@@ -61,15 +68,15 @@ function getShoulderLandmarkWorldPos(
     z -= bounds.shoulder.center[2];
     if (explodedFactor > 0) {
       const s = explodedFactor * 0.26;
-      if (lm.bone === 'C') {
+      if (part.nodeName === 'right-clavicle') {
         x += 0.05 * s;
         y += 0.9 * s;
         z += 0.45 * s;
-      } else if (lm.bone === 'S') {
+      } else if (part.nodeName === 'right-scapula') {
         x += 0.45 * s;
         y -= 0.15 * s;
         z -= 0.8 * s;
-      } else if (lm.bone === 'H') {
+      } else if (part.nodeName === 'right-humerus') {
         x -= 1.05 * s;
         y -= 0.45 * s;
         z += 0.1 * s;
@@ -81,7 +88,7 @@ function getShoulderLandmarkWorldPos(
     z -= nb.center[2];
   }
 
-  return [x, y, z];
+  return { pos: [x, y, z], radius: nb.radius };
 }
 
 function getDirectionForPreset(preset: CameraPreset): [number, number, number] {
@@ -263,9 +270,9 @@ export interface AnatomyViewportProps {
   activeRegionSlug?: string | null;
   activeStructure?: AnatomicalStructure | null;
   activeBoneNodes?: string[];
-  shoulderPins?: ShoulderLandmark[];
-  activeShoulderLandmark?: ShoulderLandmark | null;
-  onSelectShoulderLandmark?: (lm: ShoulderLandmark) => void;
+  partPins?: PartMarker3D[];
+  activePartMarker?: PartMarker3D | null;
+  onSelectPartMarker?: (part: PartMarker3D) => void;
   activeLandmarkId?: string | null;
   hoveredLandmarkId?: string | null;
   hoveredRegionSlug?: string | null;
@@ -298,9 +305,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   activeRegionSlug,
   activeStructure,
   activeBoneNodes = [],
-  shoulderPins = [],
-  activeShoulderLandmark = null,
-  onSelectShoulderLandmark,
+  partPins = [],
+  activePartMarker = null,
+  onSelectPartMarker,
   activeLandmarkId,
   hoveredLandmarkId: externalHoveredLandmarkId,
   hoveredRegionSlug,
@@ -327,12 +334,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   const [manualPresetOverride, setManualPresetOverride] = useState(false);
   const [showLabels, setShowLabels] = useState(showLabelsDefault);
 
-  // Whenever user picks a new shoulder landmark, release manual preset override so camera flies to the landmark's optimal angle!
+  // Whenever user picks a new bone part/landmark, release manual preset override so camera flies to that part's optimal angle!
   useEffect(() => {
-    if (activeShoulderLandmark) {
+    if (activePartMarker) {
       setManualPresetOverride(false);
     }
-  }, [activeShoulderLandmark?.uid]);
+  }, [activePartMarker?.id]);
   const [autoRotate, setAutoRotate] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
   const [surroundingOpacity, setSurroundingOpacity] = useState(0.25);
@@ -367,8 +374,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
   const { desiredPosition, desiredTarget } = useMemo(() => {
     const landmarkDir =
-      activeShoulderLandmark && !manualPresetOverride
-        ? getDirectionFromYawPitch(activeShoulderLandmark.yaw, activeShoulderLandmark.pitch)
+      activePartMarker && !manualPresetOverride
+        ? getDirectionFromYawPitch(activePartMarker.yaw, activePartMarker.pitch)
         : null;
     const [dx, dy, dz] =
       customDirectionOverride || landmarkDir || getDirectionForPreset(preset);
@@ -389,29 +396,22 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       };
     }
 
-    if (activeShoulderLandmark && (mode === 'shoulder' || Boolean(onlyMeshKey))) {
-      const lmPos = getShoulderLandmarkWorldPos(
-        activeShoulderLandmark,
-        bounds,
-        mode,
-        onlyMeshKey,
-        explodedFactor
-      );
-      if (lmPos) {
-        const baseRadius =
-          mode === 'shoulder'
-            ? bounds.shoulder.radius
-            : (onlyMeshKey && bounds.structures[onlyMeshKey]?.radius) || 0.35;
-        const dist = Math.max(0.85, baseRadius * (isDesktop ? 2.45 : 2.85));
-        const tX = lmPos[0] * 0.55 + (isDesktop && panelOpen ? 0.14 : 0);
-        const tY = lmPos[1] * 0.55 + (!isDesktop && mobileSheetExpanded ? -0.18 : 0);
-        const tZ = lmPos[2] * 0.55;
+    // Universal 3D Part Focus (works on ALL 199 bones across ALL 6 regions + Kompleks Bahu + Studio 3D!)
+    if (activePartMarker) {
+      const hit = getPartWorldPos(activePartMarker, bounds, mode, onlyMeshKey, explodedFactor);
+      if (hit) {
+        const { pos, radius } = hit;
+        const baseR = mode === 'shoulder' ? Math.max(radius, bounds.shoulder.radius * 0.72) : radius;
+        const dist = Math.max(0.68, Math.min(2.35, baseR * (isDesktop ? 2.75 : 3.15)));
+        const shiftX = isDesktop && panelOpen ? dist * 0.1 : 0;
+        const shiftY = !isDesktop && mobileSheetExpanded ? -dist * 0.16 : 0;
+        const target: [number, number, number] = [pos[0] + shiftX, pos[1] + shiftY, pos[2]];
         return {
-          desiredTarget: [tX, tY, tZ] as [number, number, number],
+          desiredTarget: target,
           desiredPosition: [
-            tX + dirVec.x * dist,
-            tY + dirVec.y * dist,
-            tZ + dirVec.z * dist,
+            target[0] + dirVec.x * dist,
+            target[1] + dirVec.y * dist,
+            target[2] + dirVec.z * dist,
           ] as [number, number, number],
         };
       }
@@ -540,7 +540,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     mode,
     onlyMeshKey,
     explodedFactor,
-    activeShoulderLandmark,
+    activePartMarker,
     manualPresetOverride,
     customDirectionOverride,
     preset,
@@ -881,88 +881,89 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             onBoundsReady={handleBoundsReady}
           />
 
-          {/* 3D Golden Beacon & Interactive Numbered Pins for 69 Shoulder TA2 Landmarks */}
+          {/* Universal 3D Golden Part Spotlight + Always-Visible Callout (ALL 6 Regions & 199 Bones!) */}
           {bounds &&
-            activeShoulderLandmark &&
+            activePartMarker &&
             (() => {
-              const pos = getShoulderLandmarkWorldPos(
-                activeShoulderLandmark,
+              const hit = getPartWorldPos(
+                activePartMarker,
                 bounds,
                 mode,
                 onlyMeshKey,
                 explodedFactor
               );
-              if (!pos) return null;
+              if (!hit) return null;
+              const { pos, radius } = hit;
+              const coreR = Math.max(0.015, Math.min(0.036, radius * 0.09));
+              const glowR = Math.max(0.038, Math.min(0.095, radius * 0.25));
               return (
                 <group position={pos}>
-                  <mesh renderOrder={5}>
-                    <sphereGeometry args={[0.014, 18, 18]} />
-                    <meshStandardMaterial
-                      color="#fde68a"
-                      emissive="#f59e0b"
-                      emissiveIntensity={1.6}
-                      roughness={0.2}
-                      depthTest={false}
-                    />
-                  </mesh>
-                  <mesh renderOrder={4}>
-                    <sphereGeometry args={[0.026, 18, 18]} />
+                  {/* Glowing golden spotlight patch highlighting the specific anatomical zone */}
+                  <mesh renderOrder={8}>
+                    <sphereGeometry args={[glowR, 20, 20]} />
                     <meshBasicMaterial
                       color="#fbbf24"
                       transparent
-                      opacity={0.35}
+                      opacity={0.42}
+                      depthTest={false}
+                      depthWrite={false}
+                    />
+                  </mesh>
+                  {/* Solid luminous golden beacon core */}
+                  <mesh renderOrder={10}>
+                    <sphereGeometry args={[coreR, 18, 18]} />
+                    <meshStandardMaterial
+                      color="#fef08a"
+                      emissive="#f59e0b"
+                      emissiveIntensity={1.9}
+                      roughness={0.18}
                       depthTest={false}
                     />
                   </mesh>
+                  {/* Always-visible floating golden callout pointing directly to the selected part */}
+                  <Html center zIndexRange={[60, 50]}>
+                    <div className="pointer-events-none relative flex items-center">
+                      <span className="h-5 w-5 animate-ping rounded-full bg-amber-400/50" />
+                      <span className="absolute left-1 h-3 w-3 rounded-full border-2 border-white bg-amber-400 shadow-[0_0_14px_rgba(251,191,36,1)]" />
+                      <div className="absolute left-6 flex items-center">
+                        <span className="h-[1.5px] w-6 bg-amber-300 shadow" />
+                        <div className="whitespace-nowrap rounded-xl border border-amber-300/80 bg-botanical-950/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+                          <div className="text-[11px] font-bold leading-tight text-amber-200">
+                            {activePartMarker.name}
+                          </div>
+                          <div className="text-[10px] leading-tight text-white/80">
+                            {activePartMarker.alias}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </Html>
                 </group>
               );
             })()}
 
+          {/* Interactive Numbered 3D Pins for All Parts of the Active Bone */}
           {bounds &&
             showLabels &&
-            shoulderPins.length > 0 &&
-            shoulderPins.map((lm, idx) => {
-              const pos = getShoulderLandmarkWorldPos(
-                lm,
-                bounds,
-                mode,
-                onlyMeshKey,
-                explodedFactor
-              );
-              if (!pos) return null;
-              const isAct = activeShoulderLandmark?.uid === lm.uid;
+            partPins.length > 0 &&
+            partPins.map((part, idx) => {
+              const isAct = activePartMarker?.id === part.id;
+              if (isAct) return null; // Active part already has the glowing golden spotlight + callout above
+              const hit = getPartWorldPos(part, bounds, mode, onlyMeshKey, explodedFactor);
+              if (!hit) return null;
               return (
-                <Html
-                  key={lm.uid}
-                  position={pos}
-                  center
-                  zIndexRange={isAct ? [40, 30] : [15, 5]}
-                >
-                  <div className="relative flex items-center">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectShoulderLandmark?.(lm);
-                      }}
-                      title={`${lm.name} (${lm.alias})`}
-                      className={`flex items-center justify-center rounded-full border font-bold shadow-md transition ${
-                        isAct
-                          ? 'h-6 w-6 scale-110 border-amber-200 bg-amber-400 text-[11px] text-botanical-950 shadow-[0_0_16px_rgba(251,191,36,0.95)]'
-                          : 'h-4 w-4 border-cyanGlow-400/80 bg-botanical-950/90 text-[9px] text-cyanGlow-300 hover:scale-125 hover:border-amber-300 hover:bg-amber-400 hover:text-botanical-950'
-                      }`}
-                    >
-                      {idx + 1}
-                    </button>
-                    {isAct && (
-                      <div className="pointer-events-none absolute left-7 flex items-center">
-                        <span className="h-[1.5px] w-5 bg-amber-300/90" />
-                        <span className="whitespace-nowrap rounded-lg border border-amber-300/60 bg-botanical-950/95 px-2.5 py-1 text-[11px] font-semibold text-amber-100 shadow-xl backdrop-blur-md">
-                          {lm.name}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                <Html key={part.id} position={hit.pos} center zIndexRange={[20, 10]}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectPartMarker?.(part);
+                    }}
+                    title={`${part.name} (${part.alias})`}
+                    className="flex h-5 w-5 items-center justify-center rounded-full border border-cyanGlow-400/90 bg-botanical-950/90 text-[10px] font-bold text-cyanGlow-300 shadow-md transition hover:scale-125 hover:border-amber-300 hover:bg-amber-400 hover:text-botanical-950"
+                  >
+                    {idx + 1}
+                  </button>
                 </Html>
               );
             })}

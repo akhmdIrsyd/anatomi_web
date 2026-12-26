@@ -10,13 +10,14 @@ import {
   Sun,
 } from 'lucide-react';
 import { AnatomicalStructure, Region, RenderMode } from '../types/anatomy';
-import { AnatomyViewport } from '../components/three/AnatomyViewport';
+import { AnatomyViewport, PartMarker3D } from '../components/three/AnatomyViewport';
 import { apiRequest } from '../lib/api';
 import {
   EPITOME_CLAVICLE_15,
   EPITOME_HUMERUS_27,
   EPITOME_SCAPULA_27,
   EPITOME_SHOULDER_69,
+  EPITOME_SHOULDER_COPY,
 } from '../data/epitomeCatalog';
 
 interface StudioViewProps {
@@ -111,6 +112,19 @@ export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas 
 
   const activeLandmark = studioLandmarks[selectedLmIdx] || null;
 
+  const activeStudioPartMarker: PartMarker3D | null =
+    presetId !== 'full' && activeLandmark
+      ? {
+          id: activeLandmark.uid,
+          name: activeLandmark.name,
+          alias: activeLandmark.alias,
+          nodeName: EPITOME_SHOULDER_COPY.bones[activeLandmark.bone].nodeName,
+          normPos: activeLandmark.normPos,
+          yaw: activeLandmark.yaw,
+          pitch: activeLandmark.pitch,
+        }
+      : null;
+
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] w-full overflow-hidden bg-botanical-950 sm:h-[calc(100vh-4rem)]">
       <AnatomyViewport
@@ -122,13 +136,13 @@ export const StudioView: React.FC<StudioViewProps> = ({ regions, onRefreshAtlas 
         onToggleSideLight={() => setSideLight((prev) => !prev)}
         regions={regions}
         activeStructure={presetId === 'full' ? selectedStructure : null}
-        shoulderPins={presetId !== 'full' && activeLandmark ? [activeLandmark] : []}
-        activeShoulderLandmark={presetId !== 'full' ? activeLandmark : null}
+        partPins={activeStudioPartMarker ? [activeStudioPartMarker] : []}
+        activePartMarker={activeStudioPartMarker}
         renderMode={renderMode}
         onRenderModeChange={setRenderMode}
         hiddenMeshKeys={hiddenMeshKeys}
         explodedFactor={currentPreset.isShoulderMode ? explodedFactor : 0}
-        showLabelsDefault={false}
+        showLabelsDefault={true}
         panelOpen={panelOpen}
         mobileSheetExpanded={mobileSheetExpanded}
         onTogglePanel={() => setPanelOpen((prev) => !prev)}
