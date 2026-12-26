@@ -324,9 +324,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <span
                     className={
                       user.role === 'ADMIN'
-                        ? 'text-violet-300'
+                        ? 'text-gold-400'
                         : user.role === 'LECTURER'
-                          ? 'text-amber-300'
+                          ? 'text-gold-400'
                           : 'text-cyanGlow-400'
                     }
                   >
@@ -341,11 +341,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {user.role !== 'STUDENT' && (
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold md:hidden ${
-              user.role === 'ADMIN'
-                ? 'bg-violet-400/20 text-violet-200'
-                : user.role === 'LECTURER'
-                  ? 'bg-amber-400/20 text-amber-200'
-                  : 'bg-white/15 text-white/85'
+              user.role === 'ADMIN' || user.role === 'LECTURER'
+                ? 'bg-gold-400/20 text-gold-400'
+                : 'bg-white/15 text-white/85'
             }`}
           >
             {roleLabel}
@@ -366,8 +364,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             }
             className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition sm:h-8 ${
               isOnline && !isOfflineGuest
-                ? 'border-white/12 bg-white/5 text-emerald-300 hover:bg-white/10'
-                : 'border-white/15 bg-white/5 text-amber-200/90 hover:bg-white/10'
+                ? 'border-white/12 bg-white/5 text-cyanGlow-300 hover:bg-white/10'
+                : 'border-white/15 bg-white/5 text-gold-400 hover:bg-white/10'
             }`}
           >
             {syncing ? (
@@ -375,7 +373,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : (
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  isOnline && !isOfflineGuest ? 'bg-emerald-400' : 'bg-amber-300'
+                  isOnline && !isOfflineGuest ? 'bg-cyanGlow-400' : 'bg-gold-400'
                 }`}
               />
             )}
@@ -383,7 +381,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isOfflineGuest ? 'Offline' : isOnline ? 'Online' : 'Offline'}
             </span>
             {pendingSyncCount > 0 && (
-              <span className="rounded-full bg-amber-300 px-1 text-[9px] font-bold text-botanical-950">
+              <span className="rounded-full bg-gold-400 px-1 text-[9px] font-bold text-botanical-950">
                 {pendingSyncCount}
               </span>
             )}

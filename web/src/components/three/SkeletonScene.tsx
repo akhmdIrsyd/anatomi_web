@@ -45,80 +45,78 @@ interface LoadedSkeletonData {
   };
 }
 
-// Singleton PBR materials: compiled ONCE per WebGL context, zero re-allocation!
+// Singleton PBR materials: strict museum-grade 4-color botanical palette (Ivory, Deep Sea-Teal, Neutral Gray, Antique Gold)
 const SHARED_MATERIALS = {
   boneNormal: new THREE.MeshStandardMaterial({
-    color: '#e2dbcb',
-    roughness: 0.46,
-    metalness: 0.04,
+    color: '#e3dccb',
+    roughness: 0.48,
+    metalness: 0.03,
   }),
-  // Surrounding bones material: clean neutral gray at ALL opacity levels (0%–100%) so the selected bone stands out clearly!
   boneSurrounding: new THREE.MeshStandardMaterial({
-    color: '#7c8288',
-    roughness: 0.65,
+    color: '#848a8e',
+    roughness: 0.64,
     metalness: 0.02,
     transparent: true,
     opacity: 0.25,
     depthWrite: false,
   }),
   cartilageNormal: new THREE.MeshStandardMaterial({
-    color: '#93b2b0',
-    roughness: 0.36,
-    metalness: 0.06,
+    color: '#95aeb0',
+    roughness: 0.38,
+    metalness: 0.05,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.82,
   }),
   cartilageSurrounding: new THREE.MeshStandardMaterial({
-    color: '#666c72',
+    color: '#6e757a',
     roughness: 0.6,
     metalness: 0.02,
     transparent: true,
     opacity: 0.2,
     depthWrite: false,
   }),
-  // Deep, refined medical-atlas highlight (preserves bone shading/contours without glaring neon!)
   boneHighlight: new THREE.MeshStandardMaterial({
-    color: '#34ccb5',
-    emissive: '#0a6e60',
-    emissiveIntensity: 0.36,
-    roughness: 0.32,
-    metalness: 0.06,
+    color: '#2ab8a3',
+    emissive: '#095c52',
+    emissiveIntensity: 0.28,
+    roughness: 0.34,
+    metalness: 0.05,
   }),
   boneHover: new THREE.MeshStandardMaterial({
-    color: '#7be8d7',
-    emissive: '#107a6b',
-    emissiveIntensity: 0.24,
-    roughness: 0.36,
-    metalness: 0.05,
+    color: '#6ad8c8',
+    emissive: '#0d6b5e',
+    emissiveIntensity: 0.2,
+    roughness: 0.38,
+    metalness: 0.04,
   }),
   boneXray: new THREE.MeshStandardMaterial({
-    color: '#8cd6cf',
-    emissive: '#185955',
-    emissiveIntensity: 0.28,
-    roughness: 0.28,
-    metalness: 0.05,
+    color: '#89c4be',
+    emissive: '#144c49',
+    emissiveIntensity: 0.22,
+    roughness: 0.3,
+    metalness: 0.04,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.22,
     depthWrite: false,
   }),
   jointHalo: new THREE.MeshStandardMaterial({
-    color: '#c9d8dc',
-    emissive: '#38bdf8',
-    emissiveIntensity: 0.3,
+    color: '#a8bfc2',
+    emissive: '#2c6b70',
+    emissiveIntensity: 0.2,
     transparent: true,
-    opacity: 0.42,
-    roughness: 0.16,
-    metalness: 0.15,
+    opacity: 0.3,
+    roughness: 0.2,
+    metalness: 0.1,
     depthWrite: false,
   }),
   jointHaloActive: new THREE.MeshStandardMaterial({
-    color: '#7efdf0',
-    emissive: '#14f5d6',
-    emissiveIntensity: 0.85,
+    color: '#45d3bd',
+    emissive: '#0f766e',
+    emissiveIntensity: 0.45,
     transparent: true,
-    opacity: 0.62,
-    roughness: 0.14,
-    metalness: 0.12,
+    opacity: 0.46,
+    roughness: 0.18,
+    metalness: 0.1,
     depthWrite: false,
   }),
 };
@@ -289,6 +287,9 @@ export function preloadRealSkeleton(): Promise<LoadedSkeletonData> {
 export interface SkeletonSceneProps {
   mode?: 'skeleton' | 'shoulder';
   onlyMeshKey?: string | null;
+  complexNodes?: string[];
+  complexExplodeMap?: Record<string, [number, number, number]>;
+  hiddenNodeNames?: string[];
   shoulderJointFocus?: 'all' | 'AC' | 'GH' | 'SC';
   shoulderSoloBone?: 'S' | 'C' | 'H' | null;
   showCartilage?: boolean;
@@ -319,6 +320,9 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
   ({
     mode = 'skeleton',
     onlyMeshKey = null,
+    complexNodes = [],
+    complexExplodeMap,
+    hiddenNodeNames = [],
     shoulderJointFocus = 'all',
     shoulderSoloBone = null,
     showCartilage = true,
@@ -378,12 +382,12 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
       mat.opacity = clamped;
       mat.visible = clamped > 0.01;
       mat.depthWrite = clamped >= 0.85;
-      mat.color.set('#7c8288');
+      mat.color.set('#848a8e');
 
-      cartMat.opacity = Math.min(0.85, clamped * 0.8);
+      cartMat.opacity = Math.min(0.82, clamped * 0.8);
       cartMat.visible = clamped > 0.01;
       cartMat.depthWrite = false;
-      cartMat.color.set('#666c72');
+      cartMat.color.set('#6e757a');
 
       invalidate();
     }, [surroundingOpacity, invalidate]);
@@ -395,6 +399,8 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     }, [
       mode,
       onlyMeshKey,
+      complexNodes,
+      hiddenNodeNames,
       shoulderJointFocus,
       shoulderSoloBone,
       showCartilage,
@@ -409,10 +415,15 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     ]);
 
     const hiddenSet = useMemo(() => new Set(hiddenMeshKeys), [hiddenMeshKeys]);
+    const hiddenNodeSet = useMemo(() => new Set(hiddenNodeNames), [hiddenNodeNames]);
     const activeNodeSet = useMemo(() => new Set(activeBoneNodes), [activeBoneNodes]);
+    const complexNodeSet = useMemo(() => new Set(complexNodes), [complexNodes]);
 
     const visibleBones = useMemo(() => {
       if (!data) return [];
+      if (complexNodeSet.size > 0) {
+        return data.bones.filter((b) => complexNodeSet.has(b.nodeName));
+      }
       if (mode === 'shoulder') {
         const sh = data.bones.filter((b) => b.classification.isRightShoulder);
         if (shoulderSoloBone) {
@@ -432,16 +443,18 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
         return rightOnly.length > 0 ? rightOnly : matching;
       }
       return data.bones;
-    }, [data, mode, onlyMeshKey, shoulderSoloBone]);
+    }, [data, mode, onlyMeshKey, shoulderSoloBone, complexNodeSet]);
 
-    const singleBoneCenter = useMemo<[number, number, number] | null>(() => {
-      if (!data || !onlyMeshKey || visibleBones.length === 0) return null;
+    const customCenter = useMemo<[number, number, number] | null>(() => {
+      if (!data || (!onlyMeshKey && complexNodeSet.size === 0) || visibleBones.length === 0) {
+        return null;
+      }
       const bx = new THREE.Box3();
       for (const b of visibleBones) bx.union(b.box);
       const c = new THREE.Vector3();
       bx.getCenter(c);
       return [c.x, c.y, c.z];
-    }, [data, onlyMeshKey, visibleBones]);
+    }, [data, onlyMeshKey, complexNodeSet, visibleBones]);
 
     // Single delegated click handler on parent <group>
     const handleGroupClick = useCallback(
@@ -517,11 +530,13 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     const [fcx, fcy, fcz] = data.fullCenter;
     const [scx, scy, scz] = data.bounds.shoulder.center;
     const groupPosition: [number, number, number] =
-      mode === 'shoulder'
-        ? [-fcx - scx, -fcy - scy, -fcz - scz]
-        : singleBoneCenter
-          ? [-fcx - singleBoneCenter[0], -fcy - singleBoneCenter[1], -fcz - singleBoneCenter[2]]
-          : [-fcx, -fcy, -fcz];
+      complexNodeSet.size > 0 && customCenter
+        ? [-fcx - customCenter[0], -fcy - customCenter[1], -fcz - customCenter[2]]
+        : mode === 'shoulder'
+          ? [-fcx - scx, -fcy - scy, -fcz - scz]
+          : customCenter
+            ? [-fcx - customCenter[0], -fcy - customCenter[1], -fcz - customCenter[2]]
+            : [-fcx, -fcy, -fcz];
 
     const hasExactNodeSelection = activeNodeSet.size > 0;
     const hasAnySelection =
@@ -540,7 +555,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
         {visibleBones.map((bone) => {
           const { meshKey, regionGroup, isCartilage } = bone.classification;
 
-          if (hiddenSet.has(meshKey)) return null;
+          if (hiddenSet.has(meshKey) || hiddenNodeSet.has(bone.nodeName)) return null;
           if (!showCartilage && isCartilage) return null;
 
           const isJointFocused =
@@ -586,20 +601,27 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
           let ex = 0;
           let ey = 0;
           let ez = 0;
-          if (mode === 'shoulder' && explodedFactor > 0) {
-            const s = explodedFactor * 0.26;
-            if (meshKey === 'clavicle_r') {
-              ex = 0.05 * s;
-              ey = 0.9 * s;
-              ez = 0.45 * s;
-            } else if (meshKey === 'scapula_r') {
-              ex = 0.45 * s;
-              ey = -0.15 * s;
-              ez = -0.8 * s;
-            } else if (meshKey === 'humerus_r') {
-              ex = -1.05 * s;
-              ey = -0.45 * s;
-              ez = 0.1 * s;
+          if (explodedFactor > 0) {
+            const customVec = complexExplodeMap?.[bone.nodeName];
+            if (customVec) {
+              ex = customVec[0] * explodedFactor;
+              ey = customVec[1] * explodedFactor;
+              ez = customVec[2] * explodedFactor;
+            } else if (mode === 'shoulder') {
+              const s = explodedFactor * 0.26;
+              if (meshKey === 'clavicle_r') {
+                ex = 0.05 * s;
+                ey = 0.9 * s;
+                ez = 0.45 * s;
+              } else if (meshKey === 'scapula_r') {
+                ex = 0.45 * s;
+                ey = -0.15 * s;
+                ez = -0.8 * s;
+              } else if (meshKey === 'humerus_r') {
+                ex = -1.05 * s;
+                ey = -0.45 * s;
+                ez = 0.1 * s;
+              }
             }
           }
 

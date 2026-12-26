@@ -460,7 +460,7 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
 
       {/* ARCHIVAL MINIMALIST PRACTICUM DRAWER */}
       <aside
-        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-[#faf8f4]/96 shadow-[0_24px_60px_rgba(3,18,22,0.42)] backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[408px] lg:rounded-[26px] ${
+        className={`fixed inset-x-2.5 bottom-16 z-30 flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-ivory-100/[0.97] shadow-[0_24px_60px_rgba(3,18,22,0.42)] backdrop-blur-xl transition-all duration-300 lg:absolute lg:inset-x-auto lg:bottom-5 lg:right-5 lg:top-5 lg:w-[408px] lg:rounded-[26px] ${
           panelOpen
             ? mobileSheetExpanded
               ? 'h-[64dvh] lg:h-auto lg:translate-x-0 lg:opacity-100'
@@ -572,12 +572,12 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-bold text-botanical-950">{m.title}</span>
                             {m.id === 'challenge' && (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                              <span className="rounded bg-ivory-200 px-1.5 py-0.5 text-[10px] font-bold text-gold-600">
                                 15d
                               </span>
                             )}
                             {m.id === 'ospe' && (
-                              <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                              <span className="rounded bg-[#EBF5F3] px-1.5 py-0.5 text-[10px] font-bold text-[#0F635D]">
                                 3 Stasiun
                               </span>
                             )}
@@ -650,9 +650,9 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
               {hubTab === 'exam' && (
                 <div className="space-y-2.5">
                   {isOfflineGuest ? (
-                    <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950">
+                    <div className="rounded-2xl border border-ivory-300 border-l-[3px] border-l-gold-500 bg-white p-3.5 text-xs text-botanical-950">
                       <p className="font-bold">Mode Guest (Latihan Lokal)</p>
-                      <p className="mt-1 leading-relaxed text-amber-900/90">
+                      <p className="mt-1 leading-relaxed text-[#4E6268]">
                         Anda dapat mencoba seluruh <strong>Latihan 3D (5 Mode + OSPE)</strong> dan{' '}
                         <strong>8 Kasus Klinis</strong> secara penuh walau offline atau server
                         bermasalah. Hasil latihan Mode Guest disimpan lokal dan{' '}
@@ -721,7 +721,7 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
                 </button>
                 <div className="flex items-center gap-2">
                   {activity.mode === 'challenge' && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-ivory-200 px-2 py-0.5 text-[11px] font-bold text-gold-600">
                       <Flame className="h-3 w-3" /> {streak}
                     </span>
                   )}

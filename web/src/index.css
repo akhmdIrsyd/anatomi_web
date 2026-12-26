@@ -10,11 +10,13 @@
     max-width: 100vw;
     overflow-x: hidden;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #071b20;
+    color: #0f2328;
   }
 }
 
 .viewport-radial {
-  background: radial-gradient(circle at 50% 48%, #15403f 0%, #0d2b2a 52%, #071919 100%);
+  background: radial-gradient(circle at 50% 48%, #143a40 0%, #0b242a 54%, #06161a 100%);
 }
 
 /* Custom sleek scrollbar */
@@ -28,10 +30,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 52, 51, 0.22);
+  background: rgba(11, 37, 43, 0.18);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 52, 51, 0.4);
+  background: rgba(11, 37, 43, 0.34);
 }

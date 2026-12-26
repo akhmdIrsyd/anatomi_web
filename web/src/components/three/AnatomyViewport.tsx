@@ -43,11 +43,35 @@ function getDirectionFromYawPitch(yawDeg: number, pitchDeg: number): [number, nu
   ];
 }
 
+function computeNodesBounds(
+  nodeNames: string[],
+  bounds: SkeletonBoundsMap | null
+): { center: [number, number, number]; radius: number } | null {
+  if (!bounds?.nodes || nodeNames.length === 0) return null;
+  const bx = new THREE.Box3();
+  let count = 0;
+  for (const n of nodeNames) {
+    const nb = bounds.nodes[n];
+    if (!nb) continue;
+    bx.expandByPoint(new THREE.Vector3(...nb.min));
+    bx.expandByPoint(new THREE.Vector3(...nb.max));
+    count++;
+  }
+  if (count === 0) return null;
+  const c = new THREE.Vector3();
+  const s = new THREE.Sphere();
+  bx.getCenter(c);
+  bx.getBoundingSphere(s);
+  return { center: [c.x, c.y, c.z], radius: Math.max(0.2, s.radius) };
+}
+
 function getPartWorldPos(
   part: PartMarker3D,
   bounds: SkeletonBoundsMap | null,
   mode: 'skeleton' | 'shoulder',
   onlyMeshKey: string | null,
+  complexNodes: string[],
+  complexExplodeMap: Record<string, [number, number, number]> | undefined,
   explodedFactor: number
 ): { pos: [number, number, number]; radius: number } | null {
   if (!bounds?.nodes) return null;
@@ -59,7 +83,20 @@ function getPartWorldPos(
   let y = nb.min[1] + v * (nb.max[1] - nb.min[1]);
   let z = nb.min[2] + w * (nb.max[2] - nb.min[2]);
 
-  if (mode === 'shoulder') {
+  if (complexNodes.length > 0) {
+    const cb = computeNodesBounds(complexNodes, bounds);
+    if (cb) {
+      x -= cb.center[0];
+      y -= cb.center[1];
+      z -= cb.center[2];
+    }
+    const ev = complexExplodeMap?.[part.nodeName];
+    if (ev && explodedFactor > 0) {
+      x += ev[0] * explodedFactor;
+      y += ev[1] * explodedFactor;
+      z += ev[2] * explodedFactor;
+    }
+  } else if (mode === 'shoulder') {
     x -= bounds.shoulder.center[0];
     y -= bounds.shoulder.center[1];
     z -= bounds.shoulder.center[2];
@@ -256,6 +293,9 @@ const HoverTooltipBanner = React.forwardRef<
 export interface AnatomyViewportProps {
   mode?: 'skeleton' | 'shoulder';
   onlyMeshKey?: string | null;
+  complexNodes?: string[];
+  complexExplodeMap?: Record<string, [number, number, number]>;
+  hiddenNodeNames?: string[];
   shoulderJointFocus?: 'all' | 'AC' | 'GH' | 'SC';
   shoulderSoloBone?: 'S' | 'C' | 'H' | null;
   customDirectionOverride?: [number, number, number] | null;
@@ -291,6 +331,9 @@ export interface AnatomyViewportProps {
 export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   mode = 'skeleton',
   onlyMeshKey = null,
+  complexNodes = [],
+  complexExplodeMap,
+  hiddenNodeNames = [],
   shoulderJointFocus = 'all',
   shoulderSoloBone = null,
   customDirectionOverride = null,
@@ -392,13 +435,27 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       };
     }
 
-    // Universal 3D Part Focus (works on ALL 199 bones across ALL 6 regions + Kompleks Bahu + Studio 3D!)
+    // Universal 3D Part Focus (works on ALL 199 bones & ALL 6 Anatomical Complexes + Studio 3D!)
     if (activePartMarker) {
-      const hit = getPartWorldPos(activePartMarker, bounds, mode, onlyMeshKey, explodedFactor);
+      const hit = getPartWorldPos(
+        activePartMarker,
+        bounds,
+        mode,
+        onlyMeshKey,
+        complexNodes,
+        complexExplodeMap,
+        explodedFactor
+      );
       if (hit) {
         const { pos, radius } = hit;
-        const baseR = mode === 'shoulder' ? Math.max(radius, bounds.shoulder.radius * 0.72) : radius;
-        const dist = Math.max(0.68, Math.min(2.35, baseR * (isDesktop ? 2.75 : 3.15)));
+        const complexBounds =
+          complexNodes.length > 0 ? computeNodesBounds(complexNodes, bounds) : null;
+        const baseR = complexBounds
+          ? Math.max(radius, complexBounds.radius * 0.65)
+          : mode === 'shoulder'
+            ? Math.max(radius, bounds.shoulder.radius * 0.72)
+            : radius;
+        const dist = Math.max(0.68, Math.min(2.6, baseR * (isDesktop ? 2.75 : 3.15)));
         const shiftX = isDesktop && panelOpen ? dist * 0.1 : 0;
         const shiftY = !isDesktop && mobileSheetExpanded ? -dist * 0.16 : 0;
         const target: [number, number, number] = [pos[0] + shiftX, pos[1] + shiftY, pos[2]];
@@ -409,6 +466,23 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             target[1] + dirVec.y * dist,
             target[2] + dirVec.z * dist,
           ] as [number, number, number],
+        };
+      }
+    }
+
+    if (complexNodes.length > 0) {
+      const cb = computeNodesBounds(complexNodes, bounds);
+      if (cb) {
+        const dist = Math.max(1.05, Math.min(4.2, cb.radius * (isDesktop ? 2.95 : 3.35)));
+        const tX = isDesktop && panelOpen ? dist * 0.09 : 0;
+        const tY = !isDesktop && mobileSheetExpanded ? -dist * 0.16 : 0;
+        return {
+          desiredTarget: [tX, tY, 0] as [number, number, number],
+          desiredPosition: [tX + dirVec.x * dist, tY + dirVec.y * dist, dirVec.z * dist] as [
+            number,
+            number,
+            number,
+          ],
         };
       }
     }
@@ -535,6 +609,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     bounds,
     mode,
     onlyMeshKey,
+    complexNodes,
+    complexExplodeMap,
     explodedFactor,
     activePartMarker,
     manualPresetOverride,
@@ -779,7 +855,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               title="Cahaya samping relief tulang"
               className={`hidden rounded-full p-1.5 transition md:inline-flex ${
                 sideLight
-                  ? 'bg-amber-400/20 text-amber-200'
+                  ? 'bg-gold-400/20 text-gold-400'
                   : 'text-white/55 hover:bg-white/10 hover:text-white'
               }`}
             >
@@ -855,6 +931,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           <SkeletonScene
             mode={mode}
             onlyMeshKey={onlyMeshKey}
+            complexNodes={complexNodes}
+            complexExplodeMap={complexExplodeMap}
+            hiddenNodeNames={hiddenNodeNames}
             shoulderJointFocus={shoulderJointFocus}
             shoulderSoloBone={shoulderSoloBone}
             showCartilage={showCartilage}
@@ -881,6 +960,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                 bounds,
                 mode,
                 onlyMeshKey,
+                complexNodes,
+                complexExplodeMap,
                 explodedFactor
               );
               if (!hit) return null;
@@ -889,38 +970,38 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               const glowR = Math.max(0.028, Math.min(0.068, radius * 0.19));
               return (
                 <group position={pos}>
-                  {/* Refined translucent golden area spotlight */}
+                  {/* Refined translucent antique-gold area spotlight */}
                   <mesh renderOrder={8}>
                     <sphereGeometry args={[glowR, 20, 20]} />
                     <meshBasicMaterial
-                      color="#f5c96b"
+                      color="#e2b768"
                       transparent
-                      opacity={0.28}
+                      opacity={0.26}
                       depthTest={false}
                       depthWrite={false}
                     />
                   </mesh>
-                  {/* Crisp golden pinpoint beacon */}
+                  {/* Crisp antique-gold pinpoint beacon */}
                   <mesh renderOrder={10}>
                     <sphereGeometry args={[coreR, 18, 18]} />
                     <meshStandardMaterial
-                      color="#fef3c7"
-                      emissive="#f59e0b"
-                      emissiveIntensity={1.45}
-                      roughness={0.22}
+                      color="#faf0d7"
+                      emissive="#c5933e"
+                      emissiveIntensity={1.35}
+                      roughness={0.25}
                       depthTest={false}
                     />
                   </mesh>
                   {/* Clean editorial dark-glass callout pill */}
                   <Html center zIndexRange={[60, 50]}>
                     <div className="pointer-events-none relative flex items-center">
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full border border-amber-200/90 bg-botanical-950/85 shadow-[0_0_12px_rgba(245,198,107,0.75)]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full border border-gold-400/90 bg-botanical-950/90 shadow-[0_0_12px_rgba(226,183,104,0.65)]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-gold-400" />
                       </span>
                       <div className="absolute left-5 flex items-center">
-                        <span className="h-px w-5 bg-amber-300/75" />
-                        <div className="whitespace-nowrap rounded-lg border border-amber-200/35 bg-botanical-950/90 px-2.5 py-1 shadow-xl backdrop-blur-md">
-                          <div className="text-[11px] font-semibold leading-tight text-amber-100">
+                        <span className="h-px w-5 bg-gold-400/75" />
+                        <div className="whitespace-nowrap rounded-lg border border-gold-400/35 bg-botanical-950/92 px-2.5 py-1 shadow-xl backdrop-blur-md">
+                          <div className="text-[11px] font-semibold leading-tight text-ivory-50">
                             {activePartMarker.name}
                           </div>
                           <div className="text-[10px] leading-tight text-white/65">
@@ -941,7 +1022,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
             partPins.map((part, idx) => {
               const isAct = activePartMarker?.id === part.id;
               if (isAct) return null; // Active part already has the glowing golden spotlight + callout above
-              const hit = getPartWorldPos(part, bounds, mode, onlyMeshKey, explodedFactor);
+              const hit = getPartWorldPos(
+                part,
+                bounds,
+                mode,
+                onlyMeshKey,
+                complexNodes,
+                complexExplodeMap,
+                explodedFactor
+              );
               if (!hit) return null;
               return (
                 <Html key={part.id} position={hit.pos} center zIndexRange={[20, 10]}>
@@ -952,7 +1041,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                       onSelectPartMarker?.(part);
                     }}
                     title={`${part.name} (${part.alias})`}
-                    className="flex h-4 w-4 items-center justify-center rounded-full border border-white/45 bg-botanical-950/85 text-[9px] font-semibold text-white/90 shadow-md transition hover:scale-125 hover:border-amber-300 hover:bg-amber-300 hover:text-botanical-950"
+                    className="flex h-4 w-4 items-center justify-center rounded-full border border-white/45 bg-botanical-950/85 text-[9px] font-semibold text-white/90 shadow-md transition hover:scale-125 hover:border-gold-400 hover:bg-gold-400 hover:text-botanical-950"
                   >
                     {idx + 1}
                   </button>
@@ -960,9 +1049,10 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               );
             })}
 
-          {/* 3D Region Callouts (hidden when an individual bone is focused for smoother 3D movement) */}
+          {/* 3D Region Callouts (hidden in complex mode or when a specific bone is focused) */}
           {bounds &&
             mode === 'skeleton' &&
+            complexNodes.length === 0 &&
             !onlyMeshKey &&
             showLabels &&
             !activeStructure &&
@@ -984,13 +1074,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                     <span
                       className={`flex h-4 w-4 items-center justify-center rounded-full border transition ${
                         isAct
-                          ? 'scale-110 border-amber-300 bg-amber-300/25 shadow-[0_0_12px_rgba(251,191,36,0.7)]'
+                          ? 'scale-110 border-gold-400 bg-gold-400/25 shadow-[0_0_12px_rgba(226,183,104,0.6)]'
                           : 'border-white/75 bg-botanical-950/75 group-hover:border-cyanGlow-400'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          isAct ? 'bg-amber-300' : 'bg-white'
+                          isAct ? 'bg-gold-400' : 'bg-white'
                         }`}
                       />
                     </span>
@@ -1005,14 +1095,14 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                       <span
                         className={`h-[1px] w-14 xl:w-20 transition ${
                           isAct
-                            ? 'bg-amber-300/90'
+                            ? 'bg-gold-400/90'
                             : 'bg-white/35 group-hover:bg-cyanGlow-400/80'
                         }`}
                       />
                       <span
                         className={`whitespace-nowrap px-2 py-0.5 text-xs font-medium tracking-wide drop-shadow transition ${
                           isAct
-                            ? 'font-semibold text-amber-200'
+                            ? 'font-semibold text-gold-400'
                             : 'text-white/90 group-hover:text-cyanGlow-400'
                         }`}
                       >
@@ -1056,8 +1146,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                       title={`${lm.nameId} (${lm.nameLatin})`}
                       className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold shadow-md transition ${
                         isFocused
-                          ? 'scale-125 border-amber-200 bg-amber-400 text-botanical-950 shadow-[0_0_14px_rgba(251,191,36,0.9)]'
-                          : 'border-amber-300/90 bg-botanical-950/90 text-amber-200 hover:scale-110 hover:bg-amber-400 hover:text-botanical-950'
+                          ? 'scale-125 border-gold-400 bg-gold-400 text-botanical-950 shadow-[0_0_14px_rgba(226,183,104,0.8)]'
+                          : 'border-gold-400/80 bg-botanical-950/90 text-gold-400 hover:scale-110 hover:bg-gold-400 hover:text-botanical-950'
                       }`}
                     >
                       {idx + 1}
@@ -1071,8 +1161,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                             : 'left-6 flex-row'
                         }`}
                       >
-                        <span className="h-[1px] w-6 bg-amber-300/90" />
-                        <span className="whitespace-nowrap rounded-lg border border-amber-300/50 bg-botanical-950/95 px-2.5 py-1 text-[11px] font-semibold text-amber-100 shadow-xl backdrop-blur-md">
+                        <span className="h-[1px] w-6 bg-gold-400/90" />
+                        <span className="whitespace-nowrap rounded-lg border border-gold-400/40 bg-botanical-950/95 px-2.5 py-1 text-[11px] font-semibold text-ivory-50 shadow-xl backdrop-blur-md">
                           {lm.nameId}
                         </span>
                       </div>
