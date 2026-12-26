@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://graduation-marco-sega-compete.trycloudflare.com/api/:path*"
+      "destination": "https://self-assets-technologies-sources.trycloudflare.com/api/:path*"
     },
     {
       "source": "/((?!api/|assets/|models/).*)",
