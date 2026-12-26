@@ -80,7 +80,7 @@ const AuthenticatedApp: React.FC = () => {
             <StudioView regions={regions} onRefreshAtlas={loadAtlas} />
           )}
           {activeTab === 'practicum' && <PracticumView regions={regions} />}
-          {activeTab === 'progress' && user.role !== 'LECTURER' && (
+          {activeTab === 'progress' && user.role !== 'LECTURER' && user.role !== 'ADMIN' && (
             <ProgressView
               onOpenStructureInAtlas={(slug) => {
                 setJumpStructureSlug(slug);
@@ -88,7 +88,7 @@ const AuthenticatedApp: React.FC = () => {
               }}
             />
           )}
-          {activeTab === 'lecturer' && user.role === 'LECTURER' && (
+          {activeTab === 'lecturer' && (user.role === 'LECTURER' || user.role === 'ADMIN') && (
             <LecturerView regions={regions} onRefreshAtlas={loadAtlas} />
           )}
         </main>

@@ -21,8 +21,15 @@ function check() {
 check();
 '
 
+echo "Cleaning legacy GENERAL users (if any) before syncing enum..."
+node -e '
+const { PrismaClient } = require("@prisma/client");
+const p = new PrismaClient();
+p.$executeRawUnsafe("DELETE FROM users WHERE role::text = '\''GENERAL'\''").catch(() => {}).finally(() => p.$disconnect());
+' || true
+
 echo "Syncing PostgreSQL schema with Prisma..."
-until npx prisma db push --skip-generate; do
+until npx prisma db push --skip-generate --accept-data-loss; do
   echo "PostgreSQL still initializing, retrying in 2s..."
   sleep 2
 done

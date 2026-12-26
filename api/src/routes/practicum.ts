@@ -10,10 +10,10 @@ router.use(requireAuth);
 router.get('/quizzes', async (req, res) => {
   try {
     const userId = req.user!.userId;
-    const isLecturer = req.user!.role === 'LECTURER';
+    const isStaff = req.user!.role === 'LECTURER' || req.user!.role === 'ADMIN';
 
     const quizzes = await prisma.practicumQuiz.findMany({
-      where: isLecturer ? {} : { isPublished: true },
+      where: isStaff ? {} : { isPublished: true },
       orderBy: { createdAt: 'asc' },
       include: {
         region: { select: { id: true, slug: true, nameId: true, nameLatin: true } },
@@ -50,7 +50,7 @@ router.get('/quizzes', async (req, res) => {
 
 router.get('/quizzes/:id', async (req, res) => {
   try {
-    const isLecturer = req.user!.role === 'LECTURER';
+    const isStaff = req.user!.role === 'LECTURER' || req.user!.role === 'ADMIN';
     const quiz = await prisma.practicumQuiz.findUnique({
       where: { id: req.params.id },
       include: {
@@ -75,7 +75,7 @@ router.get('/quizzes/:id', async (req, res) => {
       },
     });
 
-    if (!quiz || (!quiz.isPublished && !isLecturer)) {
+    if (!quiz || (!quiz.isPublished && !isStaff)) {
       res.status(404).json({ error: 'Praktikum tidak ditemukan.' });
       return;
     }

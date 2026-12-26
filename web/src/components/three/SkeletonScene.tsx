@@ -336,7 +336,7 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     const notifiedRef = useRef(false);
 
     // Direct Three.js hover tracking with single delegated group listener (ZERO 242-mesh closures!)
-    const hoveredMeshRef = useRef<{ mesh: THREE.Mesh; baseMat: THREE.Material } | null>(null);
+    const hoveredMeshRef = useRef<{ mesh: THREE.Mesh; nodeName: string } | null>(null);
     const baseMatMapRef = useRef<Map<string, THREE.Material>>(new Map());
     const lastHoverTsRef = useRef(0);
 
@@ -385,10 +385,8 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     }, [surroundingOpacity, invalidate]);
 
     useEffect(() => {
-      if (hoveredMeshRef.current) {
-        hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
-        hoveredMeshRef.current = null;
-      }
+      // React already committed the fresh material={mat} prop on every mesh; NEVER overwrite with stale baseMat!
+      hoveredMeshRef.current = null;
       invalidate();
     }, [
       mode,
@@ -446,6 +444,11 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
       (e: ThreeEvent<MouseEvent>) => {
         if (e.delta > 6) return; // ignore drag-release clicks
         e.stopPropagation();
+        if (hoveredMeshRef.current) {
+          const prevBase = baseMatMapRef.current.get(hoveredMeshRef.current.nodeName);
+          if (prevBase) hoveredMeshRef.current.mesh.material = prevBase;
+          hoveredMeshRef.current = null;
+        }
         const ud = e.object?.userData as
           | { nodeName?: string; meshKey?: string; regionGroup?: string }
           | undefined;
@@ -474,14 +477,15 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
         if (hoveredMeshRef.current?.mesh === targetMesh) return;
 
         if (hoveredMeshRef.current) {
-          hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
+          const prevBase = baseMatMapRef.current.get(hoveredMeshRef.current.nodeName);
+          if (prevBase) hoveredMeshRef.current.mesh.material = prevBase;
           hoveredMeshRef.current = null;
         }
 
         const baseMat = baseMatMapRef.current.get(ud.nodeName);
         if (baseMat && baseMat !== SHARED_MATERIALS.boneHighlight) {
           targetMesh.material = SHARED_MATERIALS.boneHover;
-          hoveredMeshRef.current = { mesh: targetMesh, baseMat };
+          hoveredMeshRef.current = { mesh: targetMesh, nodeName: ud.nodeName };
           invalidate();
         }
         document.body.style.cursor = 'pointer';
@@ -493,7 +497,8 @@ export const SkeletonScene: React.FC<SkeletonSceneProps> = React.memo(
     const handleGroupPointerOut = useCallback(() => {
       if (IS_COARSE_POINTER) return;
       if (hoveredMeshRef.current) {
-        hoveredMeshRef.current.mesh.material = hoveredMeshRef.current.baseMat;
+        const prevBase = baseMatMapRef.current.get(hoveredMeshRef.current.nodeName);
+        if (prevBase) hoveredMeshRef.current.mesh.material = prevBase;
         hoveredMeshRef.current = null;
         invalidate();
       }

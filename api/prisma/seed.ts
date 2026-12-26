@@ -8,13 +8,34 @@ async function main() {
 
   const lecturerPassword = await bcrypt.hash('dosen123', 10);
   const studentPassword = await bcrypt.hash('mahasiswa123', 10);
-  const generalPassword = await bcrypt.hash('umum123', 10);
+  const adminPassword = await bcrypt.hash('admin123', 10);
+
+  await prisma.user.upsert({
+    where: { email: 'admin@anatomica.ac.id' },
+    update: {
+      fullName: 'Administrator Anatomica',
+      role: UserRole.ADMIN,
+      institution: 'Admin Sistem',
+      cohort: 'Administrator',
+      isActive: true,
+    },
+    create: {
+      email: 'admin@anatomica.ac.id',
+      passwordHash: adminPassword,
+      fullName: 'Administrator Anatomica',
+      role: UserRole.ADMIN,
+      isActive: true,
+      identifierNumber: 'ADM-001',
+      institution: 'Admin Sistem',
+      cohort: 'Administrator',
+    },
+  });
 
   const lecturer = await prisma.user.upsert({
     where: { email: 'dosen@anatomica.ac.id' },
     update: {
       fullName: 'dr. Hendra Wijaya',
-      institution: 'Dosen Anatomi',
+      institution: 'Dokter / Dosen Anatomi',
       cohort: 'Pengajar',
       isActive: true,
     },
@@ -25,7 +46,7 @@ async function main() {
       role: UserRole.LECTURER,
       isActive: true,
       identifierNumber: 'DSN-001',
-      institution: 'Dosen Anatomi',
+      institution: 'Dokter / Dosen Anatomi',
       cohort: 'Pengajar',
     },
   });
@@ -121,26 +142,7 @@ async function main() {
     },
   });
 
-  await prisma.user.upsert({
-    where: { email: 'umum@anatomica.ac.id' },
-    update: {
-      fullName: 'Raka Pratama',
-      role: UserRole.GENERAL,
-      institution: 'Belajar Mandiri',
-      cohort: 'Umum',
-      isActive: true,
-    },
-    create: {
-      email: 'umum@anatomica.ac.id',
-      passwordHash: generalPassword,
-      fullName: 'Raka Pratama',
-      role: UserRole.GENERAL,
-      isActive: true,
-      identifierNumber: 'UMUM-001',
-      institution: 'Belajar Mandiri',
-      cohort: 'Umum',
-    },
-  });
+  // Legacy GENERAL role removed; Guest mode runs locally/offline without server accounts.
 
   const regionSeeds = [
     {

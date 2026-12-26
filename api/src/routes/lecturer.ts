@@ -7,13 +7,13 @@ import { requireAuth, requireRole } from '../middleware/auth';
 
 const router = Router();
 
-router.use(requireAuth, requireRole(UserRole.LECTURER));
+router.use(requireAuth, requireRole(UserRole.LECTURER, UserRole.ADMIN));
 
 router.get('/overview', async (_req, res) => {
   try {
     const [learners, quizzes, attempts, structuresCount, classrooms] = await Promise.all([
       prisma.user.findMany({
-        where: { role: { in: [UserRole.STUDENT, UserRole.GENERAL] } },
+        where: { role: UserRole.STUDENT },
         orderBy: { fullName: 'asc' },
         select: {
           id: true,
@@ -234,10 +234,14 @@ router.delete('/classes/:id', async (req, res) => {
 });
 
 // ================= USER MANAGEMENT =================
+// ADMIN: manages all users (STUDENT, LECTURER, ADMIN)
+// LECTURER (Dokter/Dosen): accesses STUDENT accounts and can reset student passwords / manage student class & status
 
-router.get('/users', async (_req, res) => {
+router.get('/users', async (req, res) => {
   try {
+    const isAdmin = req.user!.role === UserRole.ADMIN;
     const users = await prisma.user.findMany({
+      where: isAdmin ? {} : { role: UserRole.STUDENT },
       orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
       select: {
         id: true,
@@ -272,7 +276,7 @@ const createUserSchema = z.object({
   email: z.string().email('Format email tidak valid'),
   password: z.string().min(6, 'Password minimal 6 karakter'),
   fullName: z.string().min(2, 'Nama lengkap minimal 2 karakter'),
-  role: z.enum(['STUDENT', 'GENERAL', 'LECTURER']),
+  role: z.enum(['STUDENT', 'LECTURER', 'ADMIN']),
   identifierNumber: z.string().optional().default(''),
   institution: z.string().optional().default(''),
   classroomId: z.string().nullable().optional(),
@@ -283,6 +287,12 @@ router.post('/users', async (req, res) => {
   const parsed = createUserSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data pengguna tidak valid.' });
+    return;
+  }
+
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+  if (!isAdmin && parsed.data.role !== 'STUDENT') {
+    res.status(403).json({ error: 'Dokter/Dosen hanya dapat menambahkan akun Mahasiswa. Hubungi Admin untuk akun Dosen/Admin.' });
     return;
   }
 
@@ -305,8 +315,12 @@ router.post('/users', async (req, res) => {
         identifierNumber: parsed.data.identifierNumber.trim() || `${parsed.data.role}-${Date.now().toString().slice(-4)}`,
         institution:
           parsed.data.institution.trim() ||
-          (parsed.data.role === 'LECTURER' ? 'Dosen Anatomi' : parsed.data.role === 'STUDENT' ? 'Mahasiswa' : 'Umum / Mandiri'),
-        classroomId: parsed.data.classroomId || null,
+          (parsed.data.role === 'ADMIN'
+            ? 'Admin Sistem'
+            : parsed.data.role === 'LECTURER'
+              ? 'Dokter / Dosen Anatomi'
+              : 'Mahasiswa'),
+        classroomId: parsed.data.role === 'STUDENT' ? parsed.data.classroomId || null : null,
       },
       select: {
         id: true,
@@ -331,7 +345,7 @@ router.post('/users', async (req, res) => {
 
 const updateUserSchema = z.object({
   fullName: z.string().min(2).optional(),
-  role: z.enum(['STUDENT', 'GENERAL', 'LECTURER']).optional(),
+  role: z.enum(['STUDENT', 'LECTURER', 'ADMIN']).optional(),
   identifierNumber: z.string().optional(),
   institution: z.string().optional(),
   classroomId: z.string().nullable().optional(),
@@ -346,20 +360,36 @@ router.put('/users/:id', async (req, res) => {
     return;
   }
 
+  const isAdmin = req.user!.role === UserRole.ADMIN;
+
   try {
-    // Prevent lecturer from locking themselves out
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+      return;
+    }
+
+    if (!isAdmin && target.role !== UserRole.STUDENT) {
+      res.status(403).json({ error: 'Dokter/Dosen hanya dapat mengelola dan mereset password akun Mahasiswa.' });
+      return;
+    }
+    if (!isAdmin && parsed.data.role && parsed.data.role !== 'STUDENT') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat mengubah peran menjadi Dosen atau Admin.' });
+      return;
+    }
+
     if (req.params.id === req.user!.userId && parsed.data.isActive === false) {
       res.status(400).json({ error: 'Anda tidak dapat menonaktifkan akun Anda sendiri.' });
       return;
     }
-    if (req.params.id === req.user!.userId && parsed.data.role && parsed.data.role !== 'LECTURER') {
-      res.status(400).json({ error: 'Anda tidak dapat menurunkan peran akun Anda sendiri.' });
+    if (req.params.id === req.user!.userId && parsed.data.role && parsed.data.role !== req.user!.role) {
+      res.status(400).json({ error: 'Anda tidak dapat mengubah peran akun Anda sendiri.' });
       return;
     }
 
     const updateData: Record<string, unknown> = {};
     if (parsed.data.fullName !== undefined) updateData.fullName = parsed.data.fullName.trim();
-    if (parsed.data.role !== undefined) updateData.role = parsed.data.role as UserRole;
+    if (isAdmin && parsed.data.role !== undefined) updateData.role = parsed.data.role as UserRole;
     if (parsed.data.identifierNumber !== undefined) updateData.identifierNumber = parsed.data.identifierNumber.trim();
     if (parsed.data.institution !== undefined) updateData.institution = parsed.data.institution.trim();
     if (parsed.data.classroomId !== undefined) updateData.classroomId = parsed.data.classroomId || null;
@@ -399,6 +429,16 @@ router.delete('/users/:id', async (req, res) => {
   }
 
   try {
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+      return;
+    }
+    if (req.user!.role !== UserRole.ADMIN && target.role !== UserRole.STUDENT) {
+      res.status(403).json({ error: 'Hanya Admin yang dapat menghapus akun Dosen atau Admin.' });
+      return;
+    }
+
     await prisma.user.delete({ where: { id: req.params.id } });
     res.json({ deleted: true });
   } catch (err) {
@@ -569,7 +609,7 @@ router.get('/export/grades', async (_req, res) => {
       escapeCsv(a.user.identifierNumber),
       escapeCsv(a.user.fullName),
       escapeCsv(a.user.role),
-      escapeCsv(a.user.classroom ? `${a.user.classroom.name} (${a.user.classroom.code})` : 'Umum'),
+      escapeCsv(a.user.classroom ? `${a.user.classroom.name} (${a.user.classroom.code})` : '-'),
       escapeCsv(a.user.email),
       escapeCsv(a.quiz.title),
       a.score,

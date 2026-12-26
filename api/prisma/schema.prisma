@@ -9,8 +9,8 @@ datasource db {
 
 enum UserRole {
   STUDENT
-  GENERAL
   LECTURER
+  ADMIN
 }
 
 enum StudyStatus {

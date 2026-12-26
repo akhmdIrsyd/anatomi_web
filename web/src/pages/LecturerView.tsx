@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ClassroomInfo, Region, UserRole } from '../types/anatomy';
 import { apiRequest, downloadCsv } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 interface LecturerOverview {
   stats: {
@@ -81,7 +82,11 @@ interface LecturerViewProps {
 }
 
 export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAtlas }) => {
-  const [subTab, setSubTab] = useState<'overview' | 'classes' | 'users' | 'materials' | 'quizzes'>('classes');
+  const { user: currentUser } = useAuth();
+  const isAdmin = currentUser?.role === 'ADMIN';
+  const [subTab, setSubTab] = useState<'overview' | 'classes' | 'users' | 'materials' | 'quizzes'>(
+    isAdmin ? 'users' : 'classes'
+  );
   const [overview, setOverview] = useState<LecturerOverview | null>(null);
   const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -421,7 +426,6 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   const filteredOverviewStudents = useMemo(() => {
     if (!overview) return [];
     if (classFilterId === 'ALL') return overview.students;
-    if (classFilterId === 'GENERAL') return overview.students.filter((s) => s.role === 'GENERAL');
     return overview.students.filter((s) => s.classroomId === classFilterId);
   }, [overview, classFilterId]);
 
@@ -440,13 +444,13 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   }, [managedUsers, userSearch, userRoleFilter]);
 
   const roleBadge = (role: UserRole) => {
+    if (role === 'ADMIN') return 'bg-violet-50 text-violet-800 border-violet-200';
     if (role === 'LECTURER') return 'bg-amber-50 text-amber-800 border-amber-200';
-    if (role === 'STUDENT') return 'bg-cyan-50 text-botanical-800 border-cyan-200';
-    return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    return 'bg-cyan-50 text-botanical-800 border-cyan-200';
   };
 
   const roleText = (role: UserRole) =>
-    role === 'LECTURER' ? 'Dosen' : role === 'STUDENT' ? 'Mahasiswa' : 'Umum';
+    role === 'ADMIN' ? 'Admin' : role === 'LECTURER' ? 'Dokter / Dosen' : 'Mahasiswa';
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-5 py-7 pb-24 sm:px-8">
@@ -455,11 +459,11 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
           <div className="mb-1.5 flex items-center gap-2">
             <span className="h-[1.5px] w-5 bg-gold-500" />
             <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gold-600">
-              PANEL DOSEN & PENGELOLA
+              {isAdmin ? 'PANEL ADMINISTRATOR' : 'PANEL DOKTER / DOSEN'}
             </span>
           </div>
           <h1 className="font-serif text-3xl font-semibold text-botanical-900 sm:text-4xl">
-            Kelola Kelas, User & Materi
+            {isAdmin ? 'Kelola User, Kelas & Sistem' : 'Kelola Kelas, Akun Mahasiswa & Evaluasi'}
           </h1>
         </div>
 
@@ -490,7 +494,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
         {(
           [
             { id: 'classes', label: 'Kelola Kelas' },
-            { id: 'users', label: 'Pengaturan User' },
+            { id: 'users', label: isAdmin ? 'Kelola Semua User' : 'Akun Mahasiswa & Reset PW' },
             { id: 'overview', label: 'Progres & Nilai' },
             { id: 'materials', label: 'Materi Tulang' },
             { id: 'quizzes', label: 'Kuis 3D' },
@@ -702,22 +706,24 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 />
               </div>
 
-              <div className="flex flex-wrap gap-1">
-                {(['ALL', 'STUDENT', 'GENERAL', 'LECTURER'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setUserRoleFilter(r)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                      userRoleFilter === r
-                        ? 'border-botanical-800 bg-botanical-900 text-white'
-                        : 'border-ivory-300 bg-white text-slate-600 hover:text-botanical-900'
-                    }`}
-                  >
-                    {r === 'ALL' ? 'Semua' : roleText(r)}
-                  </button>
-                ))}
-              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap gap-1">
+                  {(['ALL', 'STUDENT', 'LECTURER', 'ADMIN'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setUserRoleFilter(r)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                        userRoleFilter === r
+                          ? 'border-botanical-800 bg-botanical-900 text-white'
+                          : 'border-ivory-300 bg-white text-slate-600 hover:text-botanical-900'
+                      }`}
+                    >
+                      {r === 'ALL' ? 'Semua' : roleText(r)}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <button
@@ -726,7 +732,13 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
               className="inline-flex items-center gap-1.5 rounded-xl bg-botanical-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-botanical-800"
             >
               <UserPlus className="h-4 w-4" />
-              <span>{newUserOpen ? 'Tutup Form' : 'Tambah User Baru'}</span>
+              <span>
+                {newUserOpen
+                  ? 'Tutup Form'
+                  : isAdmin
+                    ? 'Tambah User Baru'
+                    : 'Tambah Mahasiswa'}
+              </span>
             </button>
           </div>
 
@@ -738,7 +750,9 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
             >
               <div className="sm:col-span-3">
                 <h3 className="font-serif text-lg font-semibold text-botanical-900">
-                  Tambah Pengguna Baru (Mahasiswa, Umum, atau Dosen)
+                  {isAdmin
+                    ? 'Tambah Pengguna Baru (Mahasiswa, Dokter/Dosen, atau Admin)'
+                    : 'Tambah Akun Mahasiswa Baru'}
                 </h3>
               </div>
               <input
@@ -766,15 +780,21 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 placeholder="Password (min. 6 karakter)"
                 className="rounded-xl border border-ivory-300 px-3 py-2 text-sm outline-none focus:border-botanical-700"
               />
-              <select
-                value={nuRole}
-                onChange={(e) => setNuRole(e.target.value as UserRole)}
-                className="rounded-xl border border-ivory-300 bg-white px-3 py-2 text-sm outline-none focus:border-botanical-700"
-              >
-                <option value="STUDENT">Mahasiswa</option>
-                <option value="GENERAL">Umum</option>
-                <option value="LECTURER">Dosen</option>
-              </select>
+              {isAdmin ? (
+                <select
+                  value={nuRole}
+                  onChange={(e) => setNuRole(e.target.value as UserRole)}
+                  className="rounded-xl border border-ivory-300 bg-white px-3 py-2 text-sm outline-none focus:border-botanical-700"
+                >
+                  <option value="STUDENT">Mahasiswa</option>
+                  <option value="LECTURER">Dokter / Dosen</option>
+                  <option value="ADMIN">Admin</option>
+                </select>
+              ) : (
+                <div className="flex items-center rounded-xl border border-ivory-200 bg-ivory-50 px-3 py-2 text-sm font-medium text-botanical-900">
+                  Peran: Mahasiswa
+                </div>
+              )}
               <input
                 type="text"
                 value={nuIdNum}
@@ -935,15 +955,21 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">Peran</label>
-                    <select
-                      value={euRole}
-                      onChange={(e) => setEuRole(e.target.value as UserRole)}
-                      className="w-full rounded-xl border border-ivory-300 bg-white px-3 py-2 text-sm outline-none focus:border-botanical-700"
-                    >
-                      <option value="STUDENT">Mahasiswa</option>
-                      <option value="GENERAL">Umum</option>
-                      <option value="LECTURER">Dosen</option>
-                    </select>
+                    {isAdmin ? (
+                      <select
+                        value={euRole}
+                        onChange={(e) => setEuRole(e.target.value as UserRole)}
+                        className="w-full rounded-xl border border-ivory-300 bg-white px-3 py-2 text-sm outline-none focus:border-botanical-700"
+                      >
+                        <option value="STUDENT">Mahasiswa</option>
+                        <option value="LECTURER">Dokter / Dosen</option>
+                        <option value="ADMIN">Admin</option>
+                      </select>
+                    ) : (
+                      <div className="rounded-xl border border-ivory-200 bg-ivory-50 px-3 py-2 text-sm font-medium text-botanical-900">
+                        Mahasiswa
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">NIM / ID</label>
@@ -1075,8 +1101,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 onChange={(e) => setClassFilterId(e.target.value)}
                 className="rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-1.5 text-xs font-semibold text-botanical-900 outline-none"
               >
-                <option value="ALL">Semua Kelas & Umum</option>
-                <option value="GENERAL">Khusus Peserta Umum</option>
+                <option value="ALL">Semua Kelas Mahasiswa</option>
                 {overview.classrooms.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code} · {c.name}

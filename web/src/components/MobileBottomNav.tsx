@@ -14,8 +14,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeTa
     { id: 'atlas', label: 'Atlas 3D', icon: <Compass className="h-5 w-5" /> },
     { id: 'studio', label: 'Studio 3D', icon: <Box className="h-5 w-5" /> },
     { id: 'practicum', label: 'Praktikum', icon: <GraduationCap className="h-5 w-5" /> },
-    ...(user.role === 'LECTURER'
-      ? [{ id: 'lecturer' as ActiveTab, label: 'Dosen', icon: <LayoutDashboard className="h-5 w-5" /> }]
+    ...(user.role === 'LECTURER' || user.role === 'ADMIN'
+      ? [
+          {
+            id: 'lecturer' as ActiveTab,
+            label: user.role === 'ADMIN' ? 'Admin' : 'Dokter',
+            icon: <LayoutDashboard className="h-5 w-5" />,
+          },
+        ]
       : [{ id: 'progress' as ActiveTab, label: 'Progres', icon: <BarChart3 className="h-5 w-5" /> }]),
   ];
 

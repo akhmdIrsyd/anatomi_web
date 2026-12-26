@@ -22,6 +22,7 @@ import {
 } from '../types/anatomy';
 import { AnatomyViewport } from '../components/three/AnatomyViewport';
 import { apiRequest } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import {
   EPITOME_BONES,
   EPITOME_CLAVICLE_15,
@@ -121,6 +122,7 @@ interface GeneratedTask {
 }
 
 export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
+  const { isOfflineGuest } = useAuth();
   const [quizzes, setQuizzes] = useState<PracticumQuizListItem[]>([]);
   const [loadingQuizzes, setLoadingQuizzes] = useState(true);
 
@@ -647,37 +649,59 @@ export const PracticumView: React.FC<PracticumViewProps> = ({ regions }) => {
               {/* TAB 3: UJIAN RESMI KELAS (POSTGRESQL) */}
               {hubTab === 'exam' && (
                 <div className="space-y-2.5">
-                  <p className="text-xs text-slate-600">
-                    Nilai ujian kelas otomatis tersimpan ke halaman Progres dan rekap Dosen.
-                  </p>
-                  {loadingQuizzes ? (
-                    <div className="flex items-center gap-2 py-6 text-xs text-slate-500">
-                      <Loader2 className="h-4 w-4 animate-spin" /> Memuat daftar ujian...
+                  {isOfflineGuest ? (
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950">
+                      <p className="font-bold">Mode Guest (Latihan Lokal)</p>
+                      <p className="mt-1 leading-relaxed text-amber-900/90">
+                        Anda dapat mencoba seluruh <strong>Latihan 3D (5 Mode + OSPE)</strong> dan{' '}
+                        <strong>8 Kasus Klinis</strong> secara penuh walau offline atau server
+                        bermasalah. Hasil latihan Mode Guest disimpan lokal dan{' '}
+                        <strong>tidak dikirim ke dokter/dosen</strong>. Untuk mengirim nilai ujian
+                        resmi ke kelas, silakan masuk dengan akun Mahasiswa.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setHubTab('practice')}
+                        className="mt-2.5 rounded-xl bg-botanical-950 px-3.5 py-2 text-[11px] font-semibold text-white"
+                      >
+                        Buka Latihan 3D & OSPE →
+                      </button>
                     </div>
                   ) : (
-                    <div className="divide-y divide-ivory-200/70 overflow-hidden rounded-2xl border border-ivory-200 bg-white">
-                      {quizzes.map((q) => (
-                        <button
-                          key={q.id}
-                          type="button"
-                          onClick={() => startDbQuiz(q.id)}
-                          className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-teal-50/50"
-                        >
-                          <div className="min-w-0 pr-2">
-                            <div className="truncate text-xs font-bold text-botanical-950">
-                              {q.title}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-slate-500">
-                              {q.questionCount} soal · {q.durationMinutes} mnt
-                              {q.bestAttempt
-                                ? ` · Terbaik ${Math.round(q.bestAttempt.percentage)}%`
-                                : ''}
-                            </div>
-                          </div>
-                          <ArrowRight className="h-4 w-4 shrink-0 text-teal-700" />
-                        </button>
-                      ))}
-                    </div>
+                    <>
+                      <p className="text-xs text-slate-600">
+                        Nilai ujian kelas otomatis tersimpan ke halaman Progres dan rekap Dokter/Dosen.
+                      </p>
+                      {loadingQuizzes ? (
+                        <div className="flex items-center gap-2 py-6 text-xs text-slate-500">
+                          <Loader2 className="h-4 w-4 animate-spin" /> Memuat daftar ujian...
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-ivory-200/70 overflow-hidden rounded-2xl border border-ivory-200 bg-white">
+                          {quizzes.map((q) => (
+                            <button
+                              key={q.id}
+                              type="button"
+                              onClick={() => startDbQuiz(q.id)}
+                              className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-teal-50/50"
+                            >
+                              <div className="min-w-0 pr-2">
+                                <div className="truncate text-xs font-bold text-botanical-950">
+                                  {q.title}
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-slate-500">
+                                  {q.questionCount} soal · {q.durationMinutes} mnt
+                                  {q.bestAttempt
+                                    ? ` · Terbaik ${Math.round(q.bestAttempt.percentage)}%`
+                                    : ''}
+                                </div>
+                              </div>
+                              <ArrowRight className="h-4 w-4 shrink-0 text-teal-700" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}

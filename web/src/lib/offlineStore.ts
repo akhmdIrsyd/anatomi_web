@@ -27,13 +27,13 @@ export interface LocalProgressEntry {
 
 export const OFFLINE_GUEST_USER: User = {
   id: 'offline-guest',
-  email: 'offline@anatomica.local',
-  fullName: 'Pengguna Mode Offline',
-  role: 'GENERAL',
+  email: 'guest@anatomica.local',
+  fullName: 'Tamu (Guest)',
+  role: 'GUEST',
   isActive: true,
-  identifierNumber: 'OFFLINE',
-  institution: 'Anatomica 3D Desktop / Offline',
-  cohort: 'Belajar Mandiri',
+  identifierNumber: 'GUEST',
+  institution: 'Mode Guest (Offline & Online)',
+  cohort: 'Latihan Lokal · Tidak Dikirim ke Dosen',
 };
 
 export function getCustomServerUrl(): string {

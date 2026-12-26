@@ -1,4 +1,4 @@
-export type UserRole = 'STUDENT' | 'GENERAL' | 'LECTURER';
+export type UserRole = 'STUDENT' | 'LECTURER' | 'ADMIN' | 'GUEST';
 export type StudyStatus = 'UNSEEN' | 'VIEWED' | 'MASTERED';
 export type CameraPreset = 'anterior' | 'posterior' | 'lateral_r' | 'lateral_l' | 'superior' | 'inferior';
 export type RenderMode = 'normal' | 'xray' | 'isolate';

@@ -33,9 +33,8 @@ const registerSchema = z.object({
   email: z.string().email('Format email tidak valid'),
   password: z.string().min(6, 'Password minimal 6 karakter'),
   fullName: z.string().min(2, 'Nama lengkap minimal 2 karakter'),
-  role: z.enum(['STUDENT', 'GENERAL']),
-  classCode: z.string().optional(),
-  identifierNumber: z.string().optional().default(''),
+  classCode: z.string().min(1, 'Mahasiswa wajib memasukkan Kode Kelas aktif dari dokter/dosen.'),
+  identifierNumber: z.string().min(1, 'Mahasiswa wajib mengisi NIM.'),
   institution: z.string().optional().default(''),
   cohort: z.string().optional(),
 });
@@ -53,7 +52,7 @@ router.post('/register', async (req, res) => {
     return;
   }
 
-  const { email, password, fullName, role, classCode, identifierNumber, institution, cohort } = parsed.data;
+  const { email, password, fullName, classCode, identifierNumber, institution, cohort } = parsed.data;
   const normalizedEmail = email.toLowerCase().trim();
 
   try {
@@ -63,29 +62,15 @@ router.post('/register', async (req, res) => {
       return;
     }
 
-    let classroomId: string | null = null;
-    if (role === 'STUDENT') {
-      const normalizedCode = (classCode || '').trim().toUpperCase();
-      if (!normalizedCode) {
-        res.status(400).json({ error: 'Mahasiswa wajib memasukkan Kode Kelas dari dosen.' });
-        return;
-      }
-
-      const classroom = await prisma.classroom.findUnique({ where: { code: normalizedCode } });
-      if (!classroom) {
-        res.status(404).json({ error: `Kode kelas "${normalizedCode}" tidak ditemukan.` });
-        return;
-      }
-      if (!classroom.isActive) {
-        res.status(400).json({ error: `Kelas "${classroom.name}" (${normalizedCode}) sedang tidak aktif.` });
-        return;
-      }
-      classroomId = classroom.id;
-
-      if (!identifierNumber.trim()) {
-        res.status(400).json({ error: 'Mahasiswa wajib mengisi NIM.' });
-        return;
-      }
+    const normalizedCode = classCode.trim().toUpperCase();
+    const classroom = await prisma.classroom.findUnique({ where: { code: normalizedCode } });
+    if (!classroom) {
+      res.status(404).json({ error: `Kode kelas "${normalizedCode}" tidak ditemukan.` });
+      return;
+    }
+    if (!classroom.isActive) {
+      res.status(400).json({ error: `Kelas "${classroom.name}" (${normalizedCode}) sedang tidak aktif.` });
+      return;
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
@@ -94,15 +79,12 @@ router.post('/register', async (req, res) => {
         email: normalizedEmail,
         passwordHash,
         fullName: fullName.trim(),
-        role: role as UserRole,
+        role: UserRole.STUDENT,
         isActive: true,
-        identifierNumber:
-          role === 'STUDENT'
-            ? identifierNumber.trim()
-            : identifierNumber.trim() || `UMUM-${Date.now().toString().slice(-4)}`,
-        institution: institution.trim() || (role === 'STUDENT' ? 'Mahasiswa' : 'Umum / Mandiri'),
-        cohort: cohort?.trim() || (role === 'STUDENT' ? 'Mahasiswa' : 'Peserta Umum'),
-        classroomId,
+        identifierNumber: identifierNumber.trim(),
+        institution: institution.trim() || 'Mahasiswa',
+        cohort: cohort?.trim() || 'Mahasiswa',
+        classroomId: classroom.id,
       },
       select: userSelect,
     });

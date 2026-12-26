@@ -46,13 +46,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 }
 
-export function requireRole(role: UserRole) {
+export function requireRole(...roles: UserRole[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
       res.status(401).json({ error: 'Autentikasi diperlukan.' });
       return;
     }
-    if (req.user.role !== role) {
+    if (!roles.includes(req.user.role)) {
       res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk fitur ini.' });
       return;
     }

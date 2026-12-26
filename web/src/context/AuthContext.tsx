@@ -19,9 +19,8 @@ interface RegisterPayload {
   email: string;
   password: string;
   fullName: string;
-  role: 'STUDENT' | 'GENERAL';
-  classCode?: string;
-  identifierNumber?: string;
+  classCode: string;
+  identifierNumber: string;
   institution?: string;
   cohort?: string;
 }

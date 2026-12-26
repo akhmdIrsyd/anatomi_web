@@ -124,14 +124,28 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const roleLabel =
-    user.role === 'LECTURER' ? 'Dosen' : user.role === 'STUDENT' ? 'Mahasiswa' : 'Umum';
+    user.role === 'ADMIN'
+      ? 'Admin'
+      : user.role === 'LECTURER'
+        ? 'Dokter / Dosen'
+        : user.role === 'STUDENT'
+          ? 'Mahasiswa'
+          : 'Guest';
+
+  const isStaff = user.role === 'LECTURER' || user.role === 'ADMIN';
 
   const navItems: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
     { id: 'atlas', label: 'Atlas 3D', icon: <Compass className="h-4 w-4" /> },
     { id: 'studio', label: 'Studio 3D', icon: <Box className="h-4 w-4" /> },
     { id: 'practicum', label: 'Praktikum', icon: <GraduationCap className="h-4 w-4" /> },
-    ...(user.role === 'LECTURER'
-      ? [{ id: 'lecturer' as ActiveTab, label: 'Panel Dosen', icon: <LayoutDashboard className="h-4 w-4" /> }]
+    ...(isStaff
+      ? [
+          {
+            id: 'lecturer' as ActiveTab,
+            label: user.role === 'ADMIN' ? 'Panel Admin' : 'Panel Dokter',
+            icon: <LayoutDashboard className="h-4 w-4" />,
+          },
+        ]
       : [{ id: 'progress' as ActiveTab, label: 'Progres', icon: <BarChart3 className="h-4 w-4" /> }]),
   ];
 
@@ -304,11 +318,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               ·{' '}
               <span
                 className={
-                  user.role === 'LECTURER'
-                    ? 'text-amber-300'
-                    : user.role === 'STUDENT'
-                      ? 'text-cyanGlow-400'
-                      : 'text-emerald-300'
+                  user.role === 'ADMIN'
+                    ? 'text-violet-300'
+                    : user.role === 'LECTURER'
+                      ? 'text-amber-300'
+                      : user.role === 'STUDENT'
+                        ? 'text-cyanGlow-400'
+                        : 'text-slate-300'
                 }
               >
                 {roleLabel}
@@ -320,9 +336,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         {user.role !== 'STUDENT' && (
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold md:hidden ${
-              user.role === 'LECTURER'
-                ? 'bg-amber-400/20 text-amber-200'
-                : 'bg-emerald-400/20 text-emerald-200'
+              user.role === 'ADMIN'
+                ? 'bg-violet-400/20 text-violet-200'
+                : user.role === 'LECTURER'
+                  ? 'bg-amber-400/20 text-amber-200'
+                  : 'bg-white/15 text-white/85'
             }`}
           >
             {roleLabel}
