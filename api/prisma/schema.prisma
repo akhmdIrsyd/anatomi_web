@@ -62,6 +62,7 @@ model Classroom {
   members     User[]                @relation("ClassroomMembers")
   enrollments ClassroomEnrollment[]
   quizzes     PracticumQuiz[]
+  quizTargets QuizClassroom[]
 
   @@map("classrooms")
 }
@@ -169,13 +170,26 @@ model PracticumQuiz {
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
-  region          Region?        @relation(fields: [regionId], references: [id], onDelete: SetNull)
-  classroom       Classroom?     @relation(fields: [classroomId], references: [id], onDelete: SetNull)
-  createdBy       User           @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  questions       QuizQuestion[]
-  attempts        QuizAttempt[]
+  region           Region?         @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  classroom        Classroom?      @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  createdBy        User            @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  targetClassrooms QuizClassroom[]
+  questions        QuizQuestion[]
+  attempts         QuizAttempt[]
 
   @@map("practicum_quizzes")
+}
+
+model QuizClassroom {
+  id          String        @id @default(uuid())
+  quizId      String        @map("quiz_id")
+  classroomId String        @map("classroom_id")
+
+  quiz        PracticumQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  classroom   Classroom     @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, classroomId])
+  @@map("quiz_classrooms")
 }
 
 model QuizQuestion {

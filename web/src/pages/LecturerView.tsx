@@ -61,6 +61,7 @@ interface LecturerOverview {
     classroomId: string | null;
     classroomCode: string | null;
     classroomName: string | null;
+    targetClassrooms?: { id: string; code: string; name: string }[];
     createdByName?: string;
     questionCount: number;
     attemptCount: number;
@@ -186,7 +187,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   const [quizTitle, setQuizTitle] = useState('');
   const [quizDesc, setQuizDesc] = useState('');
   const [quizRegionId, setQuizRegionId] = useState('');
-  const [quizClassroomId, setQuizClassroomId] = useState('');
+  const [quizClassroomIds, setQuizClassroomIds] = useState<string[]>([]);
   const [quizClassFilterId, setQuizClassFilterId] = useState('ALL');
   const [quizDuration, setQuizDuration] = useState(15);
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionDraft[]>(() => [
@@ -475,9 +476,15 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
     setQuizTitle('');
     setQuizDesc('');
     setQuizRegionId('');
-    setQuizClassroomId('');
+    setQuizClassroomIds([]);
     setQuizDuration(15);
     setQuizQuestions([createBlankQuestion(allStructures[0]?.id || '')]);
+  };
+
+  const toggleQuizClassroom = (classId: string) => {
+    setQuizClassroomIds((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId]
+    );
   };
 
   const addQuestionDraft = () => {
@@ -502,6 +509,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
           description: string;
           regionId: string | null;
           classroomId: string | null;
+          classroomIds?: string[];
           durationMinutes: number;
           questions: Array<{
             id: string;
@@ -519,7 +527,13 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
       setQuizTitle(qz.title);
       setQuizDesc(qz.description);
       setQuizRegionId(qz.regionId || '');
-      setQuizClassroomId(qz.classroomId || '');
+      setQuizClassroomIds(
+        qz.classroomIds && qz.classroomIds.length > 0
+          ? qz.classroomIds
+          : qz.classroomId
+            ? [qz.classroomId]
+            : []
+      );
       setQuizDuration(qz.durationMinutes);
       setQuizQuestions(
         qz.questions.length > 0
@@ -596,7 +610,7 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
         title: quizTitle,
         description: quizDesc,
         regionId: quizRegionId || null,
-        classroomId: quizClassroomId || null,
+        classroomIds: quizClassroomIds,
         durationMinutes: Number(quizDuration),
         isPublished: true,
         questions: formattedQuestions,
@@ -669,8 +683,16 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
   const filteredQuizzes = useMemo(() => {
     if (!overview) return [];
     if (quizClassFilterId === 'ALL') return overview.quizzes;
-    if (quizClassFilterId === 'GLOBAL') return overview.quizzes.filter((q) => !q.classroomId);
-    return overview.quizzes.filter((q) => q.classroomId === quizClassFilterId);
+    if (quizClassFilterId === 'GLOBAL') {
+      return overview.quizzes.filter(
+        (q) => (!q.targetClassrooms || q.targetClassrooms.length === 0) && !q.classroomId
+      );
+    }
+    return overview.quizzes.filter(
+      (q) =>
+        q.classroomId === quizClassFilterId ||
+        Boolean(q.targetClassrooms?.some((tc) => tc.id === quizClassFilterId))
+    );
   }, [overview, quizClassFilterId]);
 
   const handleDownloadProgress = async () => {
@@ -1796,13 +1818,24 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                         >
                           {q.isPublished ? 'Dipublikasikan · Online' : 'Draft'}
                         </span>
-                        <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
-                          {q.classroomCode
-                            ? `Kelas ${q.classroomCode}`
-                            : isAdmin
-                              ? 'Semua Kelas'
-                              : 'Semua Kelas Saya'}
-                        </span>
+                        {q.targetClassrooms && q.targetClassrooms.length > 0 ? (
+                          q.targetClassrooms.map((tc) => (
+                            <span
+                              key={tc.id}
+                              className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900"
+                            >
+                              {tc.code}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="rounded-md bg-botanical-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-botanical-900">
+                            {q.classroomCode
+                              ? `Kelas ${q.classroomCode}`
+                              : isAdmin
+                                ? 'Semua Kelas'
+                                : 'Semua Kelas Saya'}
+                          </span>
+                        )}
                         <span className="text-xs text-slate-500">{q.regionName}</span>
                       </div>
                       <p className="mt-1.5 font-serif text-lg font-semibold text-botanical-900">
@@ -1895,24 +1928,62 @@ export const LecturerView: React.FC<LecturerViewProps> = ({ regions, onRefreshAt
                 </button>
               </div>
             ) : (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Target Kelas
-                </label>
-                <select
-                  value={quizClassroomId}
-                  onChange={(e) => setQuizClassroomId(e.target.value)}
-                  className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-botanical-700"
-                >
-                  <option value="">
-                    {isAdmin ? 'Semua Kelas Aktif' : 'Semua Kelas yang Saya Buat'}
-                  </option>
-                  {overview.classrooms.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} · {c.name} {!c.isActive ? '(Nonaktif)' : ''}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Target Kelas Aktif Kuis (bisa pilih lebih dari 1)
+                  </label>
+                  <span className="text-[11px] font-medium text-[#0F635D]">
+                    {quizClassroomIds.length === 0
+                      ? isAdmin
+                        ? 'Semua Kelas Aktif'
+                        : 'Semua Kelas Saya'
+                      : `${quizClassroomIds.length} kelas dipilih`}
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-ivory-300 bg-ivory-50/70 p-2.5 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuizClassroomIds([])}
+                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
+                      quizClassroomIds.length === 0
+                        ? 'border-[#0F635D] bg-[#EBF5F3] text-[#0F635D]'
+                        : 'border-ivory-300 bg-white text-slate-600 hover:border-botanical-700'
+                    }`}
+                  >
+                    <span>{isAdmin ? 'Semua Kelas Aktif' : 'Semua Kelas yang Saya Buat'}</span>
+                    {quizClassroomIds.length === 0 && <Check className="h-3.5 w-3.5" />}
+                  </button>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {overview.classrooms.map((c) => {
+                      const selected = quizClassroomIds.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => toggleQuizClassroom(c.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                            selected
+                              ? 'border-botanical-900 bg-botanical-900 text-white'
+                              : 'border-ivory-300 bg-white text-botanical-900 hover:border-botanical-700'
+                          }`}
+                        >
+                          {selected && <Check className="h-3 w-3 text-cyanGlow-400" />}
+                          <span className="font-mono">{c.code}</span>
+                          <span
+                            className={`max-w-[140px] truncate font-normal ${
+                              selected ? 'text-white/80' : 'text-slate-500'
+                            }`}
+                          >
+                            · {c.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 

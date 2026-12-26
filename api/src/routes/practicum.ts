@@ -33,18 +33,38 @@ router.get('/quizzes', async (req, res) => {
             isPublished: true,
             OR: studentClassroomId
               ? [
+                  { targetClassrooms: { some: { classroomId: studentClassroomId } } },
                   { classroomId: studentClassroomId },
                   ...(studentClassOwnerId
-                    ? [{ classroomId: null, createdById: studentClassOwnerId }]
+                    ? [
+                        {
+                          classroomId: null,
+                          targetClassrooms: { none: {} },
+                          createdById: studentClassOwnerId,
+                        },
+                      ]
                     : []),
-                  { classroomId: null, createdBy: { role: 'ADMIN' } },
+                  {
+                    classroomId: null,
+                    targetClassrooms: { none: {} },
+                    createdBy: { role: 'ADMIN' },
+                  },
                 ]
-              : [{ classroomId: null, createdBy: { role: 'ADMIN' } }],
+              : [
+                  {
+                    classroomId: null,
+                    targetClassrooms: { none: {} },
+                    createdBy: { role: 'ADMIN' },
+                  },
+                ],
           },
       orderBy: { createdAt: 'asc' },
       include: {
         region: { select: { id: true, slug: true, nameId: true, nameLatin: true } },
         classroom: { select: { id: true, name: true, code: true } },
+        targetClassrooms: {
+          include: { classroom: { select: { id: true, name: true, code: true } } },
+        },
         createdBy: { select: { fullName: true } },
         _count: { select: { questions: true, attempts: true } },
         attempts: {
@@ -56,20 +76,26 @@ router.get('/quizzes', async (req, res) => {
     });
 
     res.json({
-      quizzes: quizzes.map((q) => ({
-        id: q.id,
-        title: q.title,
-        description: q.description,
-        durationMinutes: q.durationMinutes,
-        isPublished: q.isPublished,
-        region: q.region,
-        classroom: q.classroom,
-        createdBy: q.createdBy.fullName,
-        questionCount: q._count.questions,
-        totalAttempts: q._count.attempts,
-        bestAttempt: q.attempts[0] || null,
-        createdAt: q.createdAt,
-      })),
+      quizzes: quizzes.map((q) => {
+        const matchedClass = studentClassroomId
+          ? q.targetClassrooms.find((t) => t.classroomId === studentClassroomId)?.classroom ||
+            q.classroom
+          : q.classroom || q.targetClassrooms[0]?.classroom || null;
+        return {
+          id: q.id,
+          title: q.title,
+          description: q.description,
+          durationMinutes: q.durationMinutes,
+          isPublished: q.isPublished,
+          region: q.region,
+          classroom: matchedClass,
+          createdBy: q.createdBy.fullName,
+          questionCount: q._count.questions,
+          totalAttempts: q._count.attempts,
+          bestAttempt: q.attempts[0] || null,
+          createdAt: q.createdAt,
+        };
+      }),
     });
   } catch (err) {
     console.error('Get quizzes error:', err);

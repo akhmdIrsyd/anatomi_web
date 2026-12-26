@@ -56,6 +56,9 @@ router.get('/overview', async (req, res) => {
         include: {
           region: { select: { nameId: true } },
           classroom: { select: { id: true, name: true, code: true } },
+          targetClassrooms: {
+            include: { classroom: { select: { id: true, name: true, code: true, isActive: true } } },
+          },
           createdBy: { select: { id: true, fullName: true } },
           _count: { select: { questions: true, attempts: true } },
         },
@@ -135,22 +138,35 @@ router.get('/overview', async (req, res) => {
         quizCount: c._count.quizzes,
         createdAt: c.createdAt,
       })),
-      quizzes: quizzes.map((q) => ({
-        id: q.id,
-        title: q.title,
-        description: q.description,
-        durationMinutes: q.durationMinutes,
-        isPublished: q.isPublished,
-        regionName: q.region?.nameId || 'Semua Bagian',
-        classroomId: q.classroomId,
-        classroomCode: q.classroom?.code || null,
-        classroomName: q.classroom?.name || null,
-        createdById: q.createdById,
-        createdByName: q.createdBy.fullName,
-        questionCount: q._count.questions,
-        attemptCount: q._count.attempts,
-        createdAt: q.createdAt,
-      })),
+      quizzes: quizzes.map((q) => {
+        const mappedTargets =
+          q.targetClassrooms.length > 0
+            ? q.targetClassrooms.map((tc) => ({
+                id: tc.classroom.id,
+                code: tc.classroom.code,
+                name: tc.classroom.name,
+              }))
+            : q.classroom
+              ? [{ id: q.classroom.id, code: q.classroom.code, name: q.classroom.name }]
+              : [];
+        return {
+          id: q.id,
+          title: q.title,
+          description: q.description,
+          durationMinutes: q.durationMinutes,
+          isPublished: q.isPublished,
+          regionName: q.region?.nameId || 'Semua Bagian',
+          classroomId: q.classroomId,
+          classroomCode: q.classroom?.code || null,
+          classroomName: q.classroom?.name || null,
+          targetClassrooms: mappedTargets,
+          createdById: q.createdById,
+          createdByName: q.createdBy.fullName,
+          questionCount: q._count.questions,
+          attemptCount: q._count.attempts,
+          createdAt: q.createdAt,
+        };
+      }),
       recentAttempts: attempts,
     });
   } catch (err) {
@@ -729,6 +745,7 @@ const createQuizSchema = z.object({
   description: z.string().min(5, 'Deskripsi minimal 5 karakter'),
   regionId: z.string().optional().nullable(),
   classroomId: z.string().optional().nullable(),
+  classroomIds: z.array(z.string()).optional(),
   durationMinutes: z.number().int().min(3).max(120).default(15),
   isPublished: z.boolean().default(true),
   questions: z
@@ -753,13 +770,26 @@ router.post('/quizzes', async (req, res) => {
   }
 
   const isAdmin = req.user!.role === UserRole.ADMIN;
-  const targetClassroomId = parsed.data.classroomId || null;
+  const uniqueClassroomIds = Array.from(
+    new Set(
+      (parsed.data.classroomIds ?? (parsed.data.classroomId ? [parsed.data.classroomId] : [])).filter(
+        Boolean
+      )
+    )
+  );
 
   try {
-    if (!isAdmin && targetClassroomId) {
-      const cls = await prisma.classroom.findUnique({ where: { id: targetClassroomId } });
-      if (!cls || cls.createdById !== req.user!.userId) {
-        res.status(403).json({ error: 'Dosen hanya dapat membuat kuis di kelas yang Anda buat sendiri.' });
+    if (uniqueClassroomIds.length > 0) {
+      const foundClasses = await prisma.classroom.findMany({
+        where: { id: { in: uniqueClassroomIds } },
+        select: { id: true, createdById: true },
+      });
+      if (foundClasses.length !== uniqueClassroomIds.length) {
+        res.status(404).json({ error: 'Salah satu kelas target tidak ditemukan.' });
+        return;
+      }
+      if (!isAdmin && foundClasses.some((c) => c.createdById !== req.user!.userId)) {
+        res.status(403).json({ error: 'Dosen hanya dapat memilih kelas yang Anda buat sendiri.' });
         return;
       }
     }
@@ -769,10 +799,17 @@ router.post('/quizzes', async (req, res) => {
         title: parsed.data.title.trim(),
         description: parsed.data.description.trim(),
         regionId: parsed.data.regionId || null,
-        classroomId: targetClassroomId,
+        classroomId: uniqueClassroomIds.length === 1 ? uniqueClassroomIds[0] : null,
         createdById: req.user!.userId,
         durationMinutes: parsed.data.durationMinutes,
         isPublished: parsed.data.isPublished,
+        ...(uniqueClassroomIds.length > 0
+          ? {
+              targetClassrooms: {
+                create: uniqueClassroomIds.map((cid) => ({ classroomId: cid })),
+              },
+            }
+          : {}),
         questions: {
           create: parsed.data.questions.map((q, index) => ({
             questionType: q.questionType as QuestionType,
@@ -803,6 +840,7 @@ router.get('/quizzes/:id', async (req, res) => {
     const quiz = await prisma.practicumQuiz.findUnique({
       where: { id: req.params.id },
       include: {
+        targetClassrooms: { select: { classroomId: true } },
         questions: {
           orderBy: { sortOrder: 'asc' },
         },
@@ -816,7 +854,13 @@ router.get('/quizzes/:id', async (req, res) => {
       res.status(403).json({ error: 'Anda hanya dapat melihat kuis yang Anda buat sendiri.' });
       return;
     }
-    res.json({ quiz });
+    const classroomIds =
+      quiz.targetClassrooms.length > 0
+        ? quiz.targetClassrooms.map((t) => t.classroomId)
+        : quiz.classroomId
+          ? [quiz.classroomId]
+          : [];
+    res.json({ quiz: { ...quiz, classroomIds } });
   } catch (err) {
     console.error('Get lecturer quiz detail error:', err);
     res.status(500).json({ error: 'Gagal memuat detail kuis.' });
@@ -831,7 +875,13 @@ router.put('/quizzes/:id', async (req, res) => {
   }
 
   const isAdmin = req.user!.role === UserRole.ADMIN;
-  const targetClassroomId = parsed.data.classroomId || null;
+  const uniqueClassroomIds = Array.from(
+    new Set(
+      (parsed.data.classroomIds ?? (parsed.data.classroomId ? [parsed.data.classroomId] : [])).filter(
+        Boolean
+      )
+    )
+  );
 
   try {
     const existing = await prisma.practicumQuiz.findUnique({ where: { id: req.params.id } });
@@ -843,9 +893,16 @@ router.put('/quizzes/:id', async (req, res) => {
       res.status(403).json({ error: 'Anda hanya dapat mengubah kuis yang Anda buat sendiri.' });
       return;
     }
-    if (!isAdmin && targetClassroomId) {
-      const cls = await prisma.classroom.findUnique({ where: { id: targetClassroomId } });
-      if (!cls || cls.createdById !== req.user!.userId) {
+    if (uniqueClassroomIds.length > 0) {
+      const foundClasses = await prisma.classroom.findMany({
+        where: { id: { in: uniqueClassroomIds } },
+        select: { id: true, createdById: true },
+      });
+      if (foundClasses.length !== uniqueClassroomIds.length) {
+        res.status(404).json({ error: 'Salah satu kelas target tidak ditemukan.' });
+        return;
+      }
+      if (!isAdmin && foundClasses.some((c) => c.createdById !== req.user!.userId)) {
         res.status(403).json({ error: 'Dosen hanya dapat menempatkan kuis di kelas yang Anda buat sendiri.' });
         return;
       }
@@ -853,15 +910,23 @@ router.put('/quizzes/:id', async (req, res) => {
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.quizQuestion.deleteMany({ where: { quizId: existing.id } });
+      await tx.quizClassroom.deleteMany({ where: { quizId: existing.id } });
       return tx.practicumQuiz.update({
         where: { id: existing.id },
         data: {
           title: parsed.data.title.trim(),
           description: parsed.data.description.trim(),
           regionId: parsed.data.regionId || null,
-          classroomId: targetClassroomId,
+          classroomId: uniqueClassroomIds.length === 1 ? uniqueClassroomIds[0] : null,
           durationMinutes: parsed.data.durationMinutes,
           isPublished: parsed.data.isPublished,
+          ...(uniqueClassroomIds.length > 0
+            ? {
+                targetClassrooms: {
+                  create: uniqueClassroomIds.map((cid) => ({ classroomId: cid })),
+                },
+              }
+            : {}),
           questions: {
             create: parsed.data.questions.map((q, index) => ({
               questionType: q.questionType as QuestionType,
